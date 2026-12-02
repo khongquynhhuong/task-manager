@@ -5,8 +5,8 @@ Cột **Phụ trách** quyết định `/next` sẽ đưa bước nào cho ai. M
 
 | Xong | Bước | Nội dung | Phụ trách | Cần xong trước |
 |---|---|---|---|---|
-| [ ] | 00 | Làm quen dự án, build | Hương (base) | — |
-| [ ] | 01 | Base64URL + Validators | Hương (base) | 00 |
+| [x] | 00 | Làm quen dự án, build | Hương (base) | — |
+| [x] | 01 | Base64URL + Validators | Hương (base) | 00 |
 | [ ] | 02 | Command, MessageCodec, WireLog | Hương (base) | 01 |
 | [ ] | 03 | Server TCP: bind, accept, thread | Hương (base) | 02 |
 | [ ] | 04 | Dispatcher, phiên, PING, 128 KB, 45 s | Hương (base) | 03 |
@@ -33,3 +33,5 @@ Trong lúc Hương làm base, Ngọc review từng Pull Request bằng `/explain
 
 ## Nhật ký
 <!-- Claude thêm một dòng sau mỗi bước: ngày · bước · ai làm · ghi chú ngắn -->
+- 2026-12-02 · 00 · Hương · Orientation done; build OK (install/test exit 0, no tests yet); nc TCP/UDP + Base64URL padding tried
+- 2026-12-02 · 01 · Hương · Base64Url + Validators (+password, not trimmed); 22 tests pass. Decided: plain integers keep leading zeros allowed (design literal); long text accepts LF only, client normalizes CRLF→LF in step 08
