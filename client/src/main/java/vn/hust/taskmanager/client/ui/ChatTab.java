@@ -14,6 +14,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import vn.hust.taskmanager.client.ClientApp;
@@ -101,6 +102,7 @@ public class ChatTab extends VBox {
             }
         });
         VBox.setVgrow(list, Priority.ALWAYS);
+        list.setMinHeight(80); // the page scrolls before the message list disappears
 
         older.setOnAction(e -> loadOlder());
         older.setVisible(false);
@@ -122,6 +124,8 @@ public class ChatTab extends VBox {
         send.setOnAction(e -> sendInput());
         send.getStyleClass().add("primary");
         send.setMaxWidth(Double.MAX_VALUE);
+        send.setMinWidth(Region.USE_PREF_SIZE);    // never shrink to "..." in a narrow window
+        counter.setMinWidth(Region.USE_PREF_SIZE);
         counter.getStyleClass().add("muted");
         status.getStyleClass().add("muted");
         HBox.setHgrow(input, Priority.ALWAYS);

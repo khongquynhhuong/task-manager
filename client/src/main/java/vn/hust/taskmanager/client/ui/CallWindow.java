@@ -64,17 +64,23 @@ public class CallWindow extends VBox {
 
         title.getStyleClass().add("title");
         status.getStyleClass().add("muted");
-        remote.setFitWidth(480);
-        remote.setFitHeight(360);
         remote.setPreserveRatio(true);
-        local.setFitWidth(120);
-        local.setFitHeight(90);
         local.setPreserveRatio(true);
         remotePlaceholder.getStyleClass().add("video-placeholder");
         remotePlaceholder.setText(peer.substring(0, 1).toUpperCase());
         StackPane video = new StackPane(remotePlaceholder, remote, local);
         video.getStyleClass().add("video-area");
         video.setPrefSize(480, 360);
+        video.setMinSize(160, 120);
+        VBox.setVgrow(video, javafx.scene.layout.Priority.ALWAYS);
+        // the pictures follow the window size: big view fills the area, own preview = 1/4 of its width
+        remote.fitWidthProperty().bind(video.widthProperty().subtract(8));
+        remote.fitHeightProperty().bind(video.heightProperty().subtract(8));
+        local.fitWidthProperty().bind(video.widthProperty().multiply(0.25));
+        local.fitHeightProperty().bind(video.heightProperty().multiply(0.25));
+        title.setWrapText(true);
+        status.setWrapText(true);
+        buttons.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         StackPane.setAlignment(local, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(local, new Insets(8));
         buttons.setAlignment(Pos.CENTER);
@@ -84,6 +90,8 @@ public class CallWindow extends VBox {
         app.applyStyle(scene);
         stage.setScene(scene);
         stage.setTitle("Call - " + peer);
+        stage.setMinWidth(320);
+        stage.setMinHeight(340);
         stage.setOnCloseRequest(e -> {
             e.consume();
             hangUp(); // closing the window = hanging up

@@ -44,10 +44,10 @@ public class ProjectView extends BorderPane {
         setTop(header);
 
         TabPane tabs = new TabPane(
-                new Tab("Tasks", placeholder("Tasks - STEP 11 (UC-09, UC-10)")),
-                new Tab("Gantt", placeholder("Gantt chart - STEP 12 (UC-11)")),
-                new Tab("Members", members),
-                chatTab = new Tab("Chat", chat));
+                new Tab("Tasks", scroll(placeholder("Tasks - STEP 11 (UC-09, UC-10)"))),
+                new Tab("Gantt", scroll(placeholder("Gantt chart - STEP 12 (UC-11)"))),
+                new Tab("Members", scroll(members)),
+                chatTab = new Tab("Chat", scroll(chat)));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         chatTab.setOnSelectionChanged(e -> {                  // UC-17 step 4: badge cleared when opened
             if (chatTab.isSelected()) {
@@ -56,6 +56,18 @@ public class ProjectView extends BorderPane {
             }
         });
         setCenter(tabs);
+    }
+
+    /**
+     * Each tab scrolls on its own when the window is too small for it (a TabPane does not
+     * pass its content's minimum height up, so without this the bottom would be cut off).
+     */
+    private static javafx.scene.control.ScrollPane scroll(javafx.scene.Node content) {
+        javafx.scene.control.ScrollPane sp = new javafx.scene.control.ScrollPane(content);
+        sp.setFitToWidth(true);
+        sp.setFitToHeight(true);
+        sp.getStyleClass().add("screen-scroll");
+        return sp;
     }
 
     private static StackPane placeholder(String text) {

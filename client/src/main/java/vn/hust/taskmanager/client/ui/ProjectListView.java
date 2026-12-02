@@ -42,6 +42,8 @@ public class ProjectListView extends BorderPane {
     private final Button create = new Button("Create project");
     private final VBox invitationBox = new VBox(6);
     private final ListChangeListener<Invitation> invitationListener = c -> showInvitations();
+    private VBox form;
+    private Boolean wide; // current layout, null before the first one
 
     public ProjectListView(ClientApp app) {
         this.app = app;
@@ -93,6 +95,8 @@ public class ProjectListView extends BorderPane {
         actions.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         VBox projects = new VBox(10, header, list, actions);
         projects.getStyleClass().add("card");
+        list.setMinHeight(90);                   // at least ~2 rows before the page scrolls
+        list.setPrefHeight(220);
         setCenter(projects);
 
         // ---- bottom: create project (UC-05)
@@ -116,16 +120,34 @@ public class ProjectListView extends BorderPane {
         VBox form = new VBox(8, formTitle, nameRow,
                 new HBox(8, new Label("Description (optional)"), descCounter), description, createRow);
         form.getStyleClass().add("card");
-        BorderPane.setMargin(form, new Insets(14, 0, 0, 0));
-        setBottom(form);
+        this.form = form;
 
-        // ---- right: invitations (UC-08)
-        invitationBox.setPrefWidth(290);
+        // ---- invitations (UC-08): on the right when wide, above the form when narrow
         invitationBox.getStyleClass().add("card");
-        BorderPane.setMargin(invitationBox, new Insets(0, 0, 0, 14));
-        setRight(invitationBox);
+        widthProperty().addListener((o, a, w) -> layoutFor(w.doubleValue()));
+        layoutFor(980);
         app.invitations().addListener(invitationListener);
         showInvitations();
+    }
+
+    /** Responsive layout: 3 areas side by side when wide, stacked when narrow (window made smaller). */
+    private void layoutFor(double width) {
+        boolean nowWide = width >= 760;
+        if (wide != null && wide == nowWide) return;
+        wide = nowWide;
+        if (nowWide) {
+            invitationBox.setPrefWidth(290);
+            BorderPane.setMargin(invitationBox, new Insets(0, 0, 0, 14));
+            BorderPane.setMargin(form, new Insets(14, 0, 0, 0));
+            setRight(invitationBox);
+            setBottom(form);
+        } else {
+            setRight(null);
+            invitationBox.setPrefWidth(USE_COMPUTED_SIZE);
+            VBox bottom = new VBox(14, invitationBox, form);
+            BorderPane.setMargin(bottom, new Insets(14, 0, 0, 0));
+            setBottom(bottom);
+        }
     }
 
     // ---------------------------------------------------------------- UC-04

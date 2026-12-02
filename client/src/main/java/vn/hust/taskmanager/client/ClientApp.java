@@ -87,6 +87,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         Label brand = new Label("Task Manager");
         brand.getStyleClass().add("brand");
         status.getStyleClass().add("status-text");
+        status.setMinWidth(0);                  // long text ends with "..." instead of pushing the bar
         userLabel.getStyleClass().add("user-label");
         logoutButton.getStyleClass().add("flat");
         logoutButton.setOnAction(e -> logout());
@@ -99,9 +100,15 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         root.setTop(top);
         root.getStyleClass().add("app-root");
 
+        // narrow window: hide the "Name @user" label so the Log out button always stays visible
+        userLabel.visibleProperty().bind(root.widthProperty().greaterThan(640));
+        userLabel.managedProperty().bind(userLabel.visibleProperty());
+
         Scene scene = new Scene(root, 980, 680);
         applyStyle(scene);
         stage.setScene(scene);
+        stage.setMinWidth(480);                 // smaller than this nothing useful fits
+        stage.setMinHeight(380);
         stage.setOnCloseRequest(e -> {
             if (call != null) call.hangUp();     // UC-19 A1: server also cleans up when the socket closes
             heartbeat.stop();
@@ -130,7 +137,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         logoutButton.setVisible(false);
         projectView = null;
         stage.setTitle("Task Manager - Log in");
-        root.setCenter(new LoginView(this, host == null ? "127.0.0.1:5000" : host + ":" + port, info));
+        // StackPane keeps the login card in the middle; the padding keeps it off the window edge
+        javafx.scene.layout.StackPane center = new javafx.scene.layout.StackPane(
+                new LoginView(this, host == null ? "127.0.0.1:5000" : host + ":" + port, info));
+        center.setPadding(new Insets(16));
+        setScreen(center);
         showInfo("");
     }
 
@@ -141,7 +152,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         stage.setTitle("Task Manager - " + displayName + " (" + username + ")");
         userLabel.setText(displayName + "  @" + username);
         logoutButton.setVisible(true);
-        root.setCenter(projectListView);
+        setScreen(projectListView);
         projectListView.reload();
     }
 
@@ -149,13 +160,26 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         leaveProjectList();
         projectView = new ProjectView(this, projectId, name, role);
         stage.setTitle("Task Manager - " + name);
-        root.setCenter(projectView);
+        setScreen(projectView);
         projectView.reload();
     }
 
     private void leaveProjectList() {
         if (projectListView != null) projectListView.dispose();
         projectListView = null;
+    }
+
+    /**
+     * Shows a screen in the center, inside a ScrollPane: when the window is made smaller than the
+     * screen's minimum size, a scroll bar appears instead of cutting the content off.
+     * fitToWidth/fitToHeight: while there is room, the screen simply fills the window.
+     */
+    private void setScreen(javafx.scene.Parent screen) {
+        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(screen);
+        scroll.setFitToWidth(true);
+        scroll.setFitToHeight(true);
+        scroll.getStyleClass().add("screen-scroll");
+        root.setCenter(scroll);
     }
 
     /** One line in the status bar (empty = hide). UI thread only. */

@@ -16,13 +16,13 @@
     -fx-padding: 10 16 10 16;
     -fx-alignment: center-left;
 }
-.brand {
+.top-bar .brand {
     -fx-text-fill: white;
     -fx-font-size: 15px;
     -fx-font-weight: bold;
 }
-.status-text { -fx-text-fill: #ffd479; }
-.user-label { -fx-text-fill: #c9d3ea; }
+.top-bar .status-text { -fx-text-fill: #ffd479; }
+.top-bar .user-label { -fx-text-fill: #c9d3ea; }
 .top-bar .button.flat {
     -fx-background-color: transparent;
     -fx-text-fill: white;
@@ -31,13 +31,21 @@
 }
 .top-bar .button.flat:hover { -fx-background-color: #2c3758; }
 
+/* ---------- screen container (ScrollPane around each screen, see ClientApp.setScreen) ---------- */
+.screen-scroll, .screen-scroll > .viewport {
+    -fx-background-color: #f3f5fa;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
 /* ---------- text ---------- */
+/* generic rule FIRST: the more specific colours below must come after it to win */
+.label { -fx-text-fill: #1d2433; }
 .title { -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #1d2433; }
 .section-title { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #1d2433; }
 .muted { -fx-text-fill: #6b7486; }
 .error-text { -fx-text-fill: #e5484d; }
 .success-text { -fx-text-fill: #2f9e5f; }
-.label { -fx-text-fill: #1d2433; }
 
 /* ---------- cards ---------- */
 .card {

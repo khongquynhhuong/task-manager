@@ -76,6 +76,7 @@ public class MembersTab extends VBox {
             }
         });
         VBox.setVgrow(list, Priority.ALWAYS);
+        list.setMinHeight(80);
         retry.setVisible(false);
         retry.managedProperty().bind(retry.visibleProperty()); // hidden = takes no space
         retry.setOnAction(e -> reload());
@@ -98,9 +99,13 @@ public class MembersTab extends VBox {
             invite.getStyleClass().add("primary");
             invite.setOnAction(e -> invite());
             inviteName.setOnAction(e -> invite());
-            HBox row = new HBox(8, new Label("Invite member"), inviteName, invite, inviteResult);
+            // result on its own line: on a narrow window it wraps instead of being cut off
+            HBox.setHgrow(inviteName, Priority.ALWAYS);
+            inviteName.setMaxWidth(260);
+            HBox row = new HBox(8, new Label("Invite member"), inviteName, invite);
             row.setAlignment(Pos.CENTER_LEFT);
-            getChildren().add(row);
+            inviteResult.setWrapText(true);
+            getChildren().addAll(row, inviteResult);
         }
     }
 
