@@ -1,16 +1,36 @@
 package vn.hust.taskmanager.server;
 
+import java.nio.file.Path;
+import vn.hust.taskmanager.common.Protocol;
+import vn.hust.taskmanager.common.WireLog;
+
 /**
  * Entry point of the central server.
  *   mvn -pl server exec:java -Dexec.args="--tcp-port 5000 --udp-port 5001 --data ./data"
  *
  * Starts, in this order: WireLog file output (logs/server.log), Database (step 06),
  * UdpRelay thread (step 18), then TcpServer.run() on the main thread (step 03).
- *
- * STEP 03 - parse the arguments and start TcpServer. Later steps add their parts here.
  */
 public final class ServerMain {
+    private ServerMain() {}
+
     public static void main(String[] args) throws Exception {
-        throw new UnsupportedOperationException("TODO STEP 03");
+        int tcpPort = Protocol.DEFAULT_TCP_PORT;
+        int udpPort = Protocol.DEFAULT_UDP_PORT; // used from step 18
+        Path dataDir = Path.of("./data");          // used from step 06
+
+        for (int i = 0; i + 1 < args.length; i += 2) {
+            switch (args[i]) {
+                case "--tcp-port" -> tcpPort = Integer.parseInt(args[i + 1]);
+                case "--udp-port" -> udpPort = Integer.parseInt(args[i + 1]);
+                case "--data" -> dataDir = Path.of(args[i + 1]);
+                default -> throw new IllegalArgumentException("unknown option " + args[i]);
+            }
+        }
+
+        WireLog.alsoWriteTo(Path.of("logs", "server.log"));
+        WireLog.socket("server starting: tcp=" + tcpPort + " udp=" + udpPort + " data=" + dataDir);
+
+        new TcpServer(tcpPort).run(); // blocks forever on the main thread
     }
 }

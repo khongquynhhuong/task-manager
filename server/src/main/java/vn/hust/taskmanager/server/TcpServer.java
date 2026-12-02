@@ -1,5 +1,10 @@
 package vn.hust.taskmanager.server;
 
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
+import vn.hust.taskmanager.common.WireLog;
+
 /**
  * Owns the ServerSocket.  NETWORK CORE - explain every socket call while coding.
  *
@@ -9,20 +14,36 @@ package vn.hust.taskmanager.server;
  *     (the TCP three-way handshake is already done by the OS when accept() returns)
  *  3. for each socket: start one ClientHandler thread ("thread per client"),
  *     then go back to accept() immediately.
- *
- * Log with WireLog.socket(...) at bind, at every accept, and on errors.
- *
- * STEP 03 - implement.
  */
 public class TcpServer {
     private final int port;
+    private int clientCounter = 0; // only touched by the accept thread
 
     public TcpServer(int port) {
         this.port = port;
     }
 
     /** Blocks forever (until the process is stopped). */
-    public void run() throws java.io.IOException {
-        throw new UnsupportedOperationException("TODO STEP 03");
+    public void run() throws IOException {
+        // Binds to 0.0.0.0:port = every network card, so another PC on the LAN can connect.
+        // Throws BindException if the port is already used (e.g. a second server running).
+        try (ServerSocket serverSocket = new ServerSocket(port)) {
+            WireLog.socket("ServerSocket bound to 0.0.0.0:" + port + ", waiting in accept()");
+
+            while (true) {
+                // Blocks until a client connects. The OS has already finished the
+                // three-way handshake; accept() just hands us the new connection.
+                Socket socket = serverSocket.accept();
+
+                clientCounter++;
+                ClientHandler handler = new ClientHandler(socket);
+                String threadName = "client-" + clientCounter;
+                WireLog.socket("accept() -> new connection " + handler.peer() + ", thread " + threadName);
+
+                // One thread per client, so this loop goes back to accept() at once
+                // while the handler blocks in read() for its own client.
+                new Thread(handler, threadName).start();
+            }
+        }
     }
 }
