@@ -17,10 +17,12 @@ import vn.hust.taskmanager.common.WireLog;
  */
 public class TcpServer {
     private final int port;
-    private int clientCounter = 0; // only touched by the accept thread
+    private final Dispatcher dispatcher; // one for all clients
+    private int clientCounter = 0;       // only touched by the accept thread
 
-    public TcpServer(int port) {
+    public TcpServer(int port, Dispatcher dispatcher) {
         this.port = port;
+        this.dispatcher = dispatcher;
     }
 
     /** Blocks forever (until the process is stopped). */
@@ -36,7 +38,7 @@ public class TcpServer {
                 Socket socket = serverSocket.accept();
 
                 clientCounter++;
-                ClientHandler handler = new ClientHandler(socket);
+                ClientHandler handler = new ClientHandler(socket, dispatcher);
                 String threadName = "client-" + clientCounter;
                 WireLog.socket("accept() -> new connection " + handler.peer() + ", thread " + threadName);
 

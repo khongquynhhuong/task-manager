@@ -31,6 +31,9 @@ public final class ServerMain {
         WireLog.alsoWriteTo(Path.of("logs", "server.log"));
         WireLog.socket("server starting: tcp=" + tcpPort + " udp=" + udpPort + " data=" + dataDir);
 
-        new TcpServer(tcpPort).run(); // blocks forever on the main thread
+        // Every feature step registers its handlers here, BEFORE the server starts accepting.
+        Dispatcher dispatcher = new Dispatcher();
+
+        new TcpServer(tcpPort, dispatcher).run(); // blocks forever on the main thread
     }
 }

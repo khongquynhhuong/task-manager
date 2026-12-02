@@ -146,6 +146,15 @@ class ValidatorsTest {
         assertCode(ErrorCode.INVALID_INPUT, () -> Validators.fileName("a\nb.txt"));
     }
 
+    // ---- LOGIN password: 1-64 characters ----
+
+    @Test
+    void loginPasswordRange() throws Exception {
+        assertEquals("a", Validators.password("a", 1, 64));                  // short old password still accepted
+        assertCode(ErrorCode.INVALID_INPUT, () -> Validators.password("a".repeat(65), 1, 64));
+        assertCode(ErrorCode.MISSING_REQUIRED_FIELD, () -> Validators.password("", 1, 64));
+    }
+
     // ---- password: 8-64 characters, not trimmed ----
 
     @Test

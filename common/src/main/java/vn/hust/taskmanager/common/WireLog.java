@@ -29,7 +29,7 @@ import java.util.List;
  * Direction is always from the point of view of the program that prints:
  *   "&lt;&lt;" = received from the socket, "&gt;&gt;" = written to the socket.
  * Decoding rules for REQ lines (use {@link Command#params()} / {@link FieldType}):
- *   B64_TEXT -> show decoded text in {...}; PASSWORD -> *** (also in the raw line);
+ *   B64_TEXT / B64_LONG_TEXT / FILE_NAME -> show decoded text in {...}; PASSWORD -> *** (also in the raw line);
  *   B64_BYTES -> "(65536 bytes)".
  * Long lines are cut to 200 characters with "...(N chars)".
  *
@@ -65,6 +65,16 @@ public final class WireLog {
         print("[SOCK] " + text);
     }
 
+    /**
+     * Unexpected failure (bug, database, disk): one "[ERROR]" line plus the stack trace,
+     * on the terminal AND in the log file. Never sent to the client.
+     */
+    public static void error(String text, Throwable cause) {
+        java.io.StringWriter trace = new java.io.StringWriter();
+        cause.printStackTrace(new java.io.PrintWriter(trace));
+        print("[ERROR] " + text + System.lineSeparator() + trace.toString().stripTrailing());
+    }
+
     /** Also append every log line to this file (server uses logs/server.log). */
     public static synchronized void alsoWriteTo(Path path) {
         try {
@@ -97,7 +107,7 @@ public final class WireLog {
                     raw.set(3 + i, "***"); // Base64URL is NOT encryption, never print it
                     decoded.add(param.name() + "=***");
                 }
-                case B64_TEXT -> decoded.add(param.name() + "=" + decodeForLog(value));
+                case B64_TEXT, B64_LONG_TEXT, FILE_NAME -> decoded.add(param.name() + "=" + decodeForLog(value));
                 case B64_BYTES -> decoded.add(param.name() + "=(" + bytesLength(value) + " bytes)");
                 default -> { /* plain fields are already readable in the raw line */ }
             }
@@ -130,7 +140,8 @@ public final class WireLog {
         }
     }
 
-    static String cut(String text) {
+    /** Cuts text to 200 characters + "...(N chars)". */
+    public static String cut(String text) {
         if (text.length() <= MAX_SHOWN_CHARS) return text;
         return text.substring(0, MAX_SHOWN_CHARS) + "...(" + text.length() + " chars)";
     }

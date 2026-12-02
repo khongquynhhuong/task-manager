@@ -7,19 +7,22 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import vn.hust.taskmanager.common.ErrorCode;
+import vn.hust.taskmanager.common.MessageCodec;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.WireLog;
 
 /**
  * One thread per connected client.  NETWORK CORE.
  *
- * Reading (STEP 03, finished in STEP 04):
+ * Reading:
  *  - read bytes from socket.getInputStream() until LF; one line = one message.
  *  - decode as UTF-8; strip an optional CR before LF.
  *  - if more than Protocol.MAX_REQUEST_LINE_BYTES arrive without LF:
- *    send RES|0|ERROR|100|... and close (do NOT buffer an unlimited line).   -> STEP 04
- *  - WireLog.received(...) for every line, then hand it to the Dispatcher.  -> STEP 04
+ *    send RES|0|ERROR|100|... and close (do NOT buffer an unlimited line).
+ *  - WireLog.received(...) for every line, then hand it to the Dispatcher.
  *  - read() returning -1 = the client closed the connection -> clean up (same as UC-19 step 2).
  *
  * Writing:
@@ -28,23 +31,38 @@ import vn.hust.taskmanager.common.WireLog;
  *    same socket; without a lock two lines could interleave on the wire.
  *  - WireLog.sent(...) for every line.
  *
- * Liveness (STEP 04): socket.setSoTimeout(...) or a timer; if nothing is received
- * for Protocol.SERVER_IDLE_TIMEOUT_MS (45 s) -> log it and close.
+ * Liveness (UC-03 E2): socket.setSoTimeout(45 s); if nothing is received for
+ * Protocol.SERVER_IDLE_TIMEOUT_MS -> log it and close.
  */
 public class ClientHandler implements Runnable {
     private final Socket socket;
+    private final Dispatcher dispatcher;
+    private final Session session;
     private final String peer;
     private OutputStream out;
     private volatile boolean closed = false;
 
-    public ClientHandler(Socket socket) {
+    /** Thrown by readLine() when a line is longer than 128 KB. */
+    private static final class LineTooLongException extends IOException {
+        LineTooLongException() {
+            super("line longer than " + Protocol.MAX_REQUEST_LINE_BYTES + " bytes");
+        }
+    }
+
+    public ClientHandler(Socket socket, Dispatcher dispatcher) {
         this.socket = socket;
+        this.dispatcher = dispatcher;
+        this.session = new Session(this);
         this.peer = socket.getRemoteSocketAddress().toString().replace("/", "");
     }
 
     @Override
     public void run() {
         try {
+            // Every read() waits at most 45 s; then it throws SocketTimeoutException.
+            // Any byte received restarts the wait, so PING or any other message keeps us alive (UC-03 A1).
+            socket.setSoTimeout((int) Protocol.SERVER_IDLE_TIMEOUT_MS);
+
             InputStream in = new BufferedInputStream(socket.getInputStream());
             synchronized (this) {
                 out = new BufferedOutputStream(socket.getOutputStream());
@@ -53,15 +71,23 @@ public class ClientHandler implements Runnable {
             String line;
             while ((line = readLine(in)) != null) {
                 WireLog.received(peer, user(), line);
-                // STEP 03 only: echo the line back. STEP 04 replaces this with the Dispatcher.
-                send(line);
+                send(dispatcher.dispatch(session, line));
             }
             WireLog.socket("read() returned -1 -> " + peer + " closed the connection");
+        } catch (SocketTimeoutException e) {
+            WireLog.socket("idle " + Protocol.SERVER_IDLE_TIMEOUT_MS / 1000 + " s -> close " + peer);
+        } catch (LineTooLongException e) {
+            // 14.0 step 1: answer 100 and close; the rest of the huge line is never read.
+            send(MessageCodec.error(0, ErrorCode.MALFORMED_MESSAGE, e.getMessage()));
+            WireLog.socket(peer + " sent a line over 128 KB -> close");
         } catch (IOException e) {
             // e.g. "Connection reset": the client vanished without a clean close
             if (!closed) WireLog.socket("read error from " + peer + ": " + e.getMessage());
         } finally {
             close("end of connection");
+            // UC-19 step 2 clean-up: remove from OnlineRegistry (step 07), end call (step 17),
+            // delete open uploads (step 14) are added here by those steps.
+            session.logout();
         }
     }
 
@@ -73,14 +99,18 @@ public class ClientHandler implements Runnable {
     private String readLine(InputStream in) throws IOException {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         while (true) {
-            int b = in.read(); // blocks until a byte arrives; -1 = peer closed
+            int b = in.read(); // blocks until a byte arrives (max 45 s); -1 = peer closed
             if (b == -1) {
                 return null; // an unfinished line without LF is dropped
             }
             if (b == Protocol.LINE_END) {
                 break;
             }
-            buf.write(b); // TODO STEP 04: stop at Protocol.MAX_REQUEST_LINE_BYTES
+            // Stop BEFORE storing byte 128K+1, so a client can never fill our memory.
+            if (buf.size() >= Protocol.MAX_REQUEST_LINE_BYTES) {
+                throw new LineTooLongException();
+            }
+            buf.write(b);
         }
         byte[] bytes = buf.toByteArray();
         int len = bytes.length;
@@ -123,8 +153,13 @@ public class ClientHandler implements Runnable {
         return peer;
     }
 
-    /** Username for the logs; "-" until login exists (STEP 04/07 read it from the Session). */
+    public Session session() {
+        return session;
+    }
+
+    /** Username for the logs; "-" before login. */
     private String user() {
-        return "-";
+        String u = session.username();
+        return u == null ? "-" : u;
     }
 }

@@ -56,6 +56,21 @@ class CommandTest {
     }
 
     @Test
+    void rulesMatchDesignTables() {
+        Command.Param pw = Command.REGISTER.params().get(1);
+        assertEquals(FieldType.PASSWORD, pw.type());
+        assertEquals(8, pw.min());
+        assertEquals(1, Command.LOGIN.params().get(1).min()); // UC-02: not re-checked
+        assertEquals(java.util.List.of("ACCEPT", "DECLINE"), Command.RESPOND_INVITE.params().get(1).allowed());
+        assertEquals(java.util.List.of("ACCEPT", "REJECT"), Command.CALL_RESPOND.params().get(1).allowed());
+        assertEquals(FieldType.B64_LONG_TEXT, Command.ADD_COMMENT.params().get(1).type());
+        assertEquals(FieldType.FILE_NAME, Command.UPLOAD_START.params().get(1).type());
+        Command.Param limit = Command.GET_CHAT_HISTORY.params().get(2);
+        assertEquals(1, limit.min());
+        assertEquals(100, limit.max());
+    }
+
+    @Test
     void fromWireIsExactAndCaseSensitive() {
         assertEquals(Command.PING, Command.fromWire("PING"));
         assertNull(Command.fromWire("ping"));

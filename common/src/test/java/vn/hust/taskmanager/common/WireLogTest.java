@@ -55,6 +55,22 @@ class WireLogTest {
     }
 
     @Test
+    void errorPrintsLineAndStackTrace() {
+        PrintStream old = System.out;
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(buf, true, StandardCharsets.UTF_8));
+        try {
+            WireLog.error("client-1 while handling: REQ|13|GET_TASKS|3", new IllegalStateException("db down"));
+        } finally {
+            System.setOut(old);
+        }
+        String out = buf.toString(StandardCharsets.UTF_8);
+        assertTrue(out.matches("(?s)\\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\[ERROR\\] client-1 while handling: .*"), out);
+        assertTrue(out.contains("java.lang.IllegalStateException: db down"), out);
+        assertTrue(out.contains("at vn.hust.taskmanager.common.WireLogTest"), out);
+    }
+
+    @Test
     void printsFullFormatOnTerminal() {
         PrintStream old = System.out;
         ByteArrayOutputStream buf = new ByteArrayOutputStream();

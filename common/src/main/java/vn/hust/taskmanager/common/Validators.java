@@ -107,10 +107,18 @@ public final class Validators {
      * Section 12 only gives a length rule, so no other character check here.
      */
     public static String password(String decoded) throws ProtocolException {
+        return password(decoded, 8, 64);
+    }
+
+    /**
+     * Password with an explicit length range. REGISTER uses 8-64; LOGIN uses 1-64
+     * (UC-02: "length rule is not re-checked, so an old account is never locked out").
+     */
+    public static String password(String decoded, int min, int max) throws ProtocolException {
         requireNonEmpty(decoded, "password");
         int len = decoded.codePointCount(0, decoded.length());
-        if (len < 8 || len > 64) {
-            throw invalid("password must be 8-64 characters");
+        if (len < min || len > max) {
+            throw invalid("password must be " + min + "-" + max + " characters");
         }
         return decoded;
     }

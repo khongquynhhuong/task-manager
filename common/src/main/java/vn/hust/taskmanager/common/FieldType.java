@@ -18,8 +18,12 @@ public enum FieldType {
     DATE,
     /** Upper-case enum value. */
     ENUM,
-    /** Base64URL of UTF-8 text. WireLog prints the decoded text. */
+    /** Base64URL of UTF-8 short text (no control characters). WireLog prints the decoded text. */
     B64_TEXT,
+    /** Base64URL of UTF-8 long text (line break and tab allowed). WireLog prints the decoded text. */
+    B64_LONG_TEXT,
+    /** Base64URL file name: 1-255 chars, no / or \, not . or .. WireLog prints the decoded text. */
+    FILE_NAME,
     /** Base64URL password. WireLog prints *** instead. */
     PASSWORD,
     /** Base64URL raw bytes (file chunk). WireLog prints only its length. */
