@@ -28,8 +28,15 @@
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
     </dependency>
-    <!-- Step 19 (video call media) adds a webcam library here, e.g. com.github.sarxos:webcam-capture.
-         Audio uses javax.sound.sampled from the JDK, no dependency needed. -->
+    <!-- Step 19 video: webcam (versions in the parent pom). Audio uses javax.sound.sampled from the JDK. -->
+    <dependency>
+      <groupId>com.github.sarxos</groupId>
+      <artifactId>webcam-capture</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.eduramiba</groupId>
+      <artifactId>webcam-capture-driver-native</artifactId>
+    </dependency>
   </dependencies>
 
   <build>

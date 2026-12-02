@@ -8,13 +8,15 @@ import javax.sound.sampled.TargetDataLine;
 
 /**
  * Microphone -> one 20 ms PCM packet at a time (UC-18 step 7: "audio one packet per 20 ms").
- * 8000 Hz, 16-bit, mono: 20 ms = 160 samples = 320 bytes, which fits in ONE datagram
- * (427 Base64URL characters), so a lost datagram loses only 20 ms of sound.
+ * 16000 Hz, 16-bit, mono: 20 ms = 320 samples = 640 bytes = 854 Base64URL characters, which still
+ * fits in ONE datagram with the header (about 920 bytes), so a lost datagram loses only 20 ms.
+ * 16 kHz is the highest rate that fits: 24 kHz would need 960 bytes = 1280 characters > 1200.
+ * (8 kHz "telephone" quality sounded muffled and harsh after the OS resampled the 48 kHz mic.)
  * Uses javax.sound.sampled from the JDK, no library.
  */
 public class AudioCapture {
-    public static final AudioFormat FORMAT = new AudioFormat(8000f, 16, 1, true, false);
-    public static final int PACKET_BYTES = 320;
+    public static final AudioFormat FORMAT = new AudioFormat(16000f, 16, 1, true, false);
+    public static final int PACKET_BYTES = 640;
 
     private volatile boolean running = true;
     private volatile boolean muted = false;

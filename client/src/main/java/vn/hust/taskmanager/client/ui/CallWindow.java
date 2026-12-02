@@ -30,7 +30,7 @@ import vn.hust.taskmanager.common.WireLog;
  * UC-18 call window (STEP 17-19), one at a time, in its own Stage.
  *   outgoing: CALL_INVITE -> "Calling bob..." (Cancel = CALL_END HANG_UP -> bob gets CANCELLED)
  *   incoming: EVT|CALL_INCOMING -> Accept / Reject (CALL_RESPOND)
- *   active:   MediaClient (UDP) + microphone + video test pattern; Hang up = CALL_END HANG_UP
+ *   active:   MediaClient (UDP) + microphone + webcam (or a test pattern); Hang up = CALL_END HANG_UP
  * Signalling goes over the TCP Connection (app.call); media goes over UDP (MediaClient).
  * All methods run on the JavaFX thread; MediaClient callbacks come back with Platform.runLater.
  */
@@ -46,6 +46,8 @@ public class CallWindow extends VBox {
     private final HBox buttons = new HBox(10);
     private long callId;
     private boolean ended = false;
+    private String audioInfo = "";
+    private String videoInfo = "";
 
     private MediaClient media;
     private AudioCapture mic;
@@ -243,15 +245,23 @@ public class CallWindow extends VBox {
             media.sendMedia("VIDEO", ts, jpeg);
             Image img = new Image(new ByteArrayInputStream(jpeg));
             Platform.runLater(() -> local.setImage(img));             // own preview
-        });
+        }, source -> Platform.runLater(() -> {
+            videoInfo = source;
+            showStatus();
+        }));
         mute.selectedProperty().addListener((o, a, on) -> mic.setMuted(on));
         cam.selectedProperty().addListener((o, a, off) -> {
             camera.setEnabled(!off);
             if (off) local.setImage(null);
         });
-        status.setText("Connected"
-                + (micOk ? "" : " - no microphone (check macOS privacy settings)")
-                + (speakerOk ? "" : " - no speaker"));
+        audioInfo = (micOk ? "" : " - no microphone (check macOS privacy settings)")
+                + (speakerOk ? "" : " - no speaker");
+        showStatus();
+    }
+
+    private void showStatus() {
+        if (ended) return;
+        status.setText("Connected" + audioInfo + (videoInfo.isEmpty() ? "" : " - video: " + videoInfo));
     }
 
     // ---------------------------------------------------------------- ending

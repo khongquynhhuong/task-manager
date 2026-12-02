@@ -12,7 +12,8 @@ Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → c�
 | Việc | Lệnh / cách làm |
 |---|---|
 | Tắt AirPlay Receiver (macOS chiếm cổng 5000) | System Settings → General → AirDrop & Handoff → AirPlay Receiver: Off |
-| Cho Terminal dùng micro (để gọi có tiếng) | System Settings → Privacy & Security → Microphone → bật cho Terminal / iTerm / IntelliJ |
+| Cho Terminal dùng micro (để gọi có tiếng) | System Settings → Privacy & Security → Microphone → bật cho Terminal / VS Code / iTerm / IntelliJ (ứng dụng mà bạn gõ lệnh chạy client) |
+| Cho Terminal dùng camera (để gọi có hình) | System Settings → Privacy & Security → Camera → bật cho cùng ứng dụng đó. Bật xong phải **tắt hẳn và mở lại** ứng dụng terminal |
 | Xoá dữ liệu cũ (tuỳ chọn, để id bắt đầu từ 1) | `rm -f data/taskmanager.db` (khi server đang tắt) |
 | Build | `mvn -q install -DskipTests` |
 
@@ -102,8 +103,10 @@ Cả hai mở dự án "Đồ án mạng" → tab **Chat**.
 
 ## 6. Gọi video (UC-18) — TCP báo hiệu, UDP media
 
-> Hình ảnh là **mẫu thử** (nền màu + tên + đồng hồ + bóng chạy), vì `pom.xml` chưa có thư viện webcam.
-> Phần nén JPEG, chia gói ≤ 1200 byte, relay, ghép lại là thật. Âm thanh dùng micro thật (nếu macOS cho phép).
+> Hình lấy từ **webcam** (thư viện `webcam-capture` + driver native). Không có camera hoặc macOS chưa cho quyền
+> thì tự chuyển sang **hình mẫu thử** (nền màu + tên + đồng hồ + bóng chạy); dòng trạng thái của cửa sổ gọi ghi rõ
+> `video: camera: ...` hay `video: test pattern (...)`. Âm thanh dùng micro thật.
+> Lần đầu chạy, terminal client in vài dòng `SLF4J(W): No SLF4J providers...` và `objc[...] Class ... is implemented in both`: cảnh báo của thư viện, bỏ qua.
 
 | # | Thao tác | Log T1 |
 |---|---|---|
@@ -123,6 +126,46 @@ Các nhánh phụ (mỗi nhánh gọi lại từ đầu):
 | 6.9 | Không ai nghe trong 30 s | cả hai nhận `EVT\|CALL_ENDED\|n\|NO_ANSWER` |
 | 6.10 | Đang gọi, bấm **Ctrl+C ở T3** (bob mất kết nối đột ngột) | T1: `read() returned -1` hoặc `read error`, alice nhận `EVT\|CALL_ENDED\|n\|PEER_DISCONNECTED` |
 | 6.11 | Nút Call bị khoá với người offline và với chính mình | — |
+
+### Test âm thanh trên **một** máy Mac
+
+Hai client trên cùng máy dùng chung **một micro và một loa**: tiếng bạn nói vào micro → client alice gửi UDP →
+server relay → client bob phát ra loa. Bạn sẽ nghe **lại chính giọng mình, trễ khoảng 0,1–0,3 s**.
+
+1. **Đeo tai nghe** (nếu không, loa phát → micro thu lại → tiếng hú/vọng liên tục).
+2. Gọi alice → bob, bob Accept.
+3. Ở cửa sổ gọi của **bob** bấm **Mute** (chỉ còn micro của alice gửi đi, tránh nghe 2 lần).
+4. Nói vào micro: nghe tiếng mình trễ một chút trong tai nghe = âm thanh đi đúng đường alice → server → bob.
+5. Bấm Mute ở alice: tiếng dừng, T1 không còn dòng `|AUDIO|` từ alice.
+
+Nếu có log `|AUDIO|` mà không nghe gì: thường là macOS chưa cho quyền Microphone (Java nhận được toàn số 0 = im lặng).
+2 máy thật (bước 21) vẫn nên thử thêm một lần trước buổi review.
+
+### Test webcam trên **một** máy Mac
+
+1. Cấp quyền: System Settings → Privacy & Security → **Camera** → bật cho ứng dụng bạn dùng để chạy client
+   (Terminal / VS Code). Bật xong **Cmd+Q ứng dụng đó rồi mở lại** (quyền chỉ áp dụng cho tiến trình mới).
+2. Chạy T1 server, T2 alice, T3 bob như bình thường; alice gọi bob, bob Accept.
+3. Đèn xanh cạnh camera MacBook sáng = chương trình đã mở camera.
+4. Đọc dòng trạng thái dưới tiêu đề mỗi cửa sổ gọi:
+
+   | Dòng trạng thái | Ý nghĩa |
+   |---|---|
+   | `video: camera: Camera MacBook Pro` | lấy hình từ webcam |
+   | `video: test pattern (camera busy or access denied)` | camera đang bị client kia giữ, hoặc chưa có quyền |
+   | `video: test pattern (no camera found)` | không thấy camera nào |
+   | `video: test pattern (TimeoutException ...)` | liệt kê camera quá 5 s (thường là chờ hộp thoại xin quyền) |
+
+5. Cách nhìn hình: trong cửa sổ của **bob**, hình **lớn** là hình của **alice** đi qua mạng
+   (alice → UDP → server → UDP → bob); hình **nhỏ** góc phải là hình của chính bob (không qua mạng).
+6. Kiểm tra đúng là đi qua mạng: alice bấm **Camera off** → hình lớn bên bob đứng yên,
+   T1 không còn dòng `|VIDEO|` từ alice. Bấm lại → hình chạy tiếp.
+
+Lưu ý khi chỉ có 1 máy: hai client cùng mở **một** camera. Nếu cả hai đều ghi `camera: ...` thì cả hai cửa sổ
+đều thấy mặt bạn. Nếu một bên ghi `test pattern (camera busy ...)` thì bình thường: bên đó gửi hình mẫu,
+bên kia vẫn gửi webcam thật, đủ để chứng minh đường đi của video. Khi demo 2 máy thì mỗi máy một camera.
+
+Lỡ bấm "Don't Allow" ở hộp thoại xin quyền: bật lại trong System Settings như bước 1.
 
 - [ ] Giải thích: TCP cho báo hiệu vì cần tin cậy; UDP cho media vì cần nhanh, mất gói thì bỏ qua (không gửi lại).
 - [ ] Giải thích: REGISTER để server biết ip:port UDP của client (UDP không có kết nối); gửi lại mỗi 1 s, tối đa 5 lần.

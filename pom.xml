@@ -22,6 +22,8 @@
     <javafx.version>21.0.5</javafx.version>
     <sqlite.version>3.46.1.3</sqlite.version>
     <junit.version>5.11.3</junit.version>
+    <webcam-capture.version>0.3.12</webcam-capture.version>
+    <webcam-driver.version>1.3.1</webcam-driver.version>
   </properties>
 
   <dependencyManagement>
@@ -45,6 +47,25 @@
         <groupId>org.openjfx</groupId>
         <artifactId>javafx-swing</artifactId>
         <version>${javafx.version}</version>
+      </dependency>
+      <!-- Step 19 webcam: sarxos API + a native driver (AVFoundation on macOS incl. Apple Silicon,
+           Media Foundation on Windows, V4L2 on Linux). The default BridJ driver of webcam-capture
+           has no Apple Silicon library, so it is not used. -->
+      <dependency>
+        <groupId>com.github.sarxos</groupId>
+        <artifactId>webcam-capture</artifactId>
+        <version>${webcam-capture.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.eduramiba</groupId>
+        <artifactId>webcam-capture-driver-native</artifactId>
+        <version>${webcam-driver.version}</version>
+      </dependency>
+      <!-- both webcam jars use SLF4J (1.7 and 2.0): pin the newer one; no logging backend is added -->
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-api</artifactId>
+        <version>2.0.17</version>
       </dependency>
       <dependency>
         <groupId>org.junit.jupiter</groupId>
