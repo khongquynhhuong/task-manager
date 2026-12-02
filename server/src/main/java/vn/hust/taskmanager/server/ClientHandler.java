@@ -91,9 +91,8 @@ public class ClientHandler implements Runnable {
             if (!closed) WireLog.socket("read error from " + peer + ": " + e.getMessage());
         } finally {
             close("end of connection");
-            // UC-19 step 2 clean-up. End call (step 17) and delete open uploads (step 14) go here too.
-            online.remove(session.username(), session); // only if not already replaced by a newer login
-            session.logout();
+            // UC-19 A1 / UC-03 E2: same clean-up as LOGOUT (end the call, leave the online map)
+            online.logout(session);
         }
     }
 

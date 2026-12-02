@@ -39,6 +39,19 @@ public final class AuthHandler {
     public void registerAll(Dispatcher dispatcher) {
         dispatcher.register(Command.REGISTER, this::register);
         dispatcher.register(Command.LOGIN, this::login);
+        dispatcher.register(Command.LOGOUT, this::logout);
+    }
+
+    // ---- UC-19 ----
+
+    /**
+     * REQ|id|LOGOUT -> RES|id|OK. Same clean-up as a closed connection (OnlineRegistry.logout):
+     * the call ends (peer gets CALL_ENDED|...|PEER_DISCONNECTED), user leaves the online map,
+     * session back to logged out. The TCP connection stays open, so another user can log in (A2).
+     */
+    List<String> logout(Session session, Message request) {
+        online.logout(session);
+        return List.of();
     }
 
     // ---- UC-01 ----

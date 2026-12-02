@@ -3,6 +3,7 @@ package vn.hust.taskmanager.client.ui;
 import java.util.ArrayList;
 import java.util.List;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -10,6 +11,7 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import vn.hust.taskmanager.client.ClientApp;
 import vn.hust.taskmanager.client.net.ResponseReader;
@@ -37,30 +39,68 @@ public class MembersTab extends VBox {
     public MembersTab(ClientApp app, long projectId, String role) {
         this.app = app;
         this.projectId = projectId;
-        setSpacing(8);
-        setPadding(new Insets(10));
+        setSpacing(10);
+        setPadding(new Insets(16));
 
         list.setCellFactory(v -> new ListCell<>() {
             @Override
             protected void updateItem(MemberItem m, boolean empty) {
                 super.updateItem(m, empty);
-                setText(empty || m == null ? null
-                        : (m.online() ? "● " : "○ ") + m.displayName() + " (" + m.username() + ")"
-                        + (m.role().equals("OWNER") ? "   [Owner]" : ""));
+                setText(null);
+                if (empty || m == null) {
+                    setGraphic(null);
+                    return;
+                }
+                Label dot = new Label("●");
+                dot.getStyleClass().add(m.online() ? "dot-online" : "dot-offline");
+                Label name = new Label(m.displayName());
+                name.getStyleClass().add("item-title");
+                Label user = new Label("@" + m.username());
+                user.getStyleClass().add("muted");
+                HBox row = new HBox(8, dot, name, user);
+                if (m.role().equals("OWNER")) {
+                    Label owner = new Label("Owner");
+                    owner.getStyleClass().addAll("badge", "owner");
+                    row.getChildren().add(owner);
+                }
+                Region gap = new Region();
+                HBox.setHgrow(gap, Priority.ALWAYS);
+                // UC-18: Call disabled for offline members and for yourself (field table)
+                Button call = new Button("Call");
+                call.getStyleClass().addAll("success", "small");
+                call.setDisable(!m.online() || m.username().equals(app.username()));
+                call.setOnAction(e -> app.startCall(projectId, m.username()));
+                row.getChildren().addAll(gap, call);
+                row.setAlignment(Pos.CENTER_LEFT);
+                setGraphic(row);
             }
         });
         VBox.setVgrow(list, Priority.ALWAYS);
         retry.setVisible(false);
+        retry.managedProperty().bind(retry.visibleProperty()); // hidden = takes no space
         retry.setOnAction(e -> reload());
-        getChildren().addAll(new Label("● online   ○ offline (refreshed when the list is opened)"),
-                list, new HBox(8, retry, status));
+        Label header = new Label("Members");
+        header.getStyleClass().add("section-title");
+        Label on = new Label("●");
+        on.getStyleClass().add("dot-online");
+        Label off = new Label("●");
+        off.getStyleClass().add("dot-offline");
+        Label note = new Label("(refreshed when the list is opened)");
+        note.getStyleClass().add("muted");
+        HBox hint = new HBox(6, on, new Label("online"), off, new Label("offline"), note);
+        hint.setAlignment(Pos.CENTER_LEFT);
+        status.getStyleClass().add("muted");
+        getChildren().addAll(header, hint, list, new HBox(8, retry, status));
 
         // UC-07: "Invite" hidden for non-owners (the server still checks: 302)
         if ("OWNER".equals(role)) {
             inviteName.setPromptText("username");
+            invite.getStyleClass().add("primary");
             invite.setOnAction(e -> invite());
             inviteName.setOnAction(e -> invite());
-            getChildren().add(new HBox(8, new Label("Invite member"), inviteName, invite, inviteResult));
+            HBox row = new HBox(8, new Label("Invite member"), inviteName, invite, inviteResult);
+            row.setAlignment(Pos.CENTER_LEFT);
+            getChildren().add(row);
         }
     }
 
@@ -116,7 +156,7 @@ public class MembersTab extends VBox {
     // ---------------------------------------------------------------- UC-07
 
     private void invite() {
-        inviteResult.setStyle("-fx-text-fill: #c0392b;");
+        inviteResult.getStyleClass().setAll("label", "error-text");
         String user = inviteName.getText().trim().toLowerCase(); // lower-cased
         inviteName.setText(user);
         try {
@@ -130,7 +170,7 @@ public class MembersTab extends VBox {
             return;
         }
         app.call(Command.INVITE_MEMBER, invite, res -> {
-            inviteResult.setStyle("-fx-text-fill: #1e7b34;");
+            inviteResult.getStyleClass().setAll("label", "success-text");
             inviteResult.setText("Invitation sent to " + user);
             inviteName.clear();
         }, fail -> inviteResult.setText(switch (fail.code()) {

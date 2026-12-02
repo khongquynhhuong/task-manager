@@ -5,7 +5,7 @@ import java.util.List;
 
 /** A Session without a socket that records what would be written to it. For unit tests. */
 class TestSession extends Session {
-    final List<String> sent = new ArrayList<>();
+    final List<String> sent = java.util.Collections.synchronizedList(new ArrayList<>()); // ring timer thread writes too
     String closedReason; // null = still open
 
     TestSession() {

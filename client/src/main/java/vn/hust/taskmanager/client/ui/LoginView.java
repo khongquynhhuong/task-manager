@@ -37,21 +37,31 @@ public class LoginView extends VBox {
     public LoginView(ClientApp app, String serverAddress, String info) {
         this.app = app;
         server.setText(serverAddress);
-        title.setStyle("-fx-font-size: 20; -fx-font-weight: bold;");
-        error.setStyle("-fx-text-fill: #c0392b;");
+        title.getStyleClass().add("title");
+        error.getStyleClass().add("error-text");
         error.setWrapText(true);
         if (info != null) error.setText(info);
-        form.setHgap(8);
-        form.setVgap(8);
+        form.setHgap(10);
+        form.setVgap(10);
+        javafx.scene.layout.ColumnConstraints labels = new javafx.scene.layout.ColumnConstraints(120);
+        javafx.scene.layout.ColumnConstraints inputs = new javafx.scene.layout.ColumnConstraints();
+        inputs.setHgrow(javafx.scene.layout.Priority.ALWAYS);
+        form.getColumnConstraints().addAll(labels, inputs);
         submit.setDefaultButton(true);
+        submit.getStyleClass().add("primary");
+        submit.setMaxWidth(Double.MAX_VALUE);
         submit.setOnAction(e -> submit());
         switchMode.setOnAction(e -> setMode(!registerMode));
 
-        setSpacing(12);
-        setPadding(new Insets(40));
+        setSpacing(14);
+        setPadding(new Insets(28));
         setAlignment(Pos.TOP_CENTER);
         setMaxWidth(420);
-        getChildren().addAll(title, form, submit, error, switchMode);
+        setMaxHeight(USE_PREF_SIZE);
+        getStyleClass().add("card");
+        Label subtitle = new Label("Online Task Management");
+        subtitle.getStyleClass().add("muted");
+        getChildren().addAll(title, subtitle, form, submit, error, switchMode);
         setMode(false);
     }
 

@@ -5,8 +5,11 @@ import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.db.Database;
 import vn.hust.taskmanager.server.handlers.AuthHandler;
+import vn.hust.taskmanager.server.handlers.CallHandler;
+import vn.hust.taskmanager.server.handlers.ChatHandler;
 import vn.hust.taskmanager.server.handlers.MemberHandler;
 import vn.hust.taskmanager.server.handlers.ProjectHandler;
+import vn.hust.taskmanager.server.udp.UdpRelay;
 
 /**
  * Entry point of the central server.
@@ -20,7 +23,7 @@ public final class ServerMain {
 
     public static void main(String[] args) throws Exception {
         int tcpPort = Protocol.DEFAULT_TCP_PORT;
-        int udpPort = Protocol.DEFAULT_UDP_PORT; // used from step 18
+        int udpPort = Protocol.DEFAULT_UDP_PORT;
         Path dataDir = Path.of("./data");
 
         for (int i = 0; i + 1 < args.length; i += 2) {
@@ -45,6 +48,11 @@ public final class ServerMain {
         new AuthHandler(db, online).registerAll(dispatcher);        // UC-01, UC-02
         new ProjectHandler(db).registerAll(dispatcher);             // UC-04, UC-05
         new MemberHandler(db, online).registerAll(dispatcher);      // UC-06, UC-07, UC-08
+        new ChatHandler(db, online).registerAll(dispatcher);        // UC-17
+        CallManager calls = new CallManager(online, udpPort);
+        new CallHandler(db, calls).registerAll(dispatcher);         // UC-18 signalling (TCP)
+
+        new UdpRelay(udpPort, calls).start();                        // UC-18 media (UDP), own thread
 
         new TcpServer(tcpPort, dispatcher, online).run(); // blocks forever on the main thread
     }

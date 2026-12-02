@@ -77,7 +77,8 @@ class WireLogTest {
         System.setOut(new PrintStream(buf, true, StandardCharsets.UTF_8));
         try {
             WireLog.sent("127.0.0.1:53122", "alice", "RES|5|OK|3");
-            WireLog.received("127.0.0.1:53122", null, "REQ|1|PING");
+            WireLog.received("127.0.0.1:53122", null, "REQ|1|PING");   // heartbeat: not printed
+            WireLog.received("127.0.0.1:53122", null, "REQ|2|GET_PROJECTS");
             WireLog.socket("ServerSocket bound to 0.0.0.0:5000, waiting in accept()");
             WireLog.udp(true, "127.0.0.1:61001", "alice", "REGISTER_OK|7", 13);
         } finally {
@@ -86,8 +87,17 @@ class WireLogTest {
         String[] lines = buf.toString(StandardCharsets.UTF_8).split("\\R");
         String time = "\\d{2}:\\d{2}:\\d{2}\\.\\d{3} ";
         assertTrue(lines[0].matches(time + "\\[TCP\\] 127\\.0\\.0\\.1:53122 alice    >> RES\\|5\\|OK\\|3"), lines[0]);
-        assertTrue(lines[1].matches(time + "\\[TCP\\] 127\\.0\\.0\\.1:53122 -        << REQ\\|1\\|PING"), lines[1]);
+        assertTrue(lines[1].matches(time + "\\[TCP\\] 127\\.0\\.0\\.1:53122 -        << REQ\\|2\\|GET_PROJECTS"), lines[1]);
         assertTrue(lines[2].matches(time + "\\[SOCK\\] ServerSocket bound .*"), lines[2]);
         assertTrue(lines[3].matches(time + "\\[UDP\\] .* << REGISTER_OK\\|7  \\(13 bytes\\)"), lines[3]);
+    }
+
+    @Test
+    void recognisesOnlyHeartbeatLines() {
+        assertTrue(WireLog.isHeartbeat("REQ|12|PING"));
+        assertTrue(WireLog.isHeartbeat("RES|12|OK|PONG"));
+        assertFalse(WireLog.isHeartbeat("RES|12|ERROR|203|bm90IGxvZ2dlZCBpbg"));  // a failed PING is still shown
+        assertFalse(WireLog.isHeartbeat("REQ|4|PING|x"));                          // malformed: shown
+        assertFalse(WireLog.isHeartbeat("REQ|5|GET_PROJECTS"));
     }
 }

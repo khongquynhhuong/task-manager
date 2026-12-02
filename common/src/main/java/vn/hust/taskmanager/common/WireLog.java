@@ -33,6 +33,11 @@ import java.util.List;
  *   B64_BYTES -> "(65536 bytes)".
  * Long lines are cut to 200 characters with "...(N chars)".
  *
+ * Heartbeat lines (REQ|n|PING and RES|n|OK|PONG, every 15 s per client) are NOT printed,
+ * so they do not bury the interesting lines. To show them (e.g. to demo UC-03), start the
+ * program with the environment variable WIRELOG_PING=1:
+ *   WIRELOG_PING=1 ./scripts/run-server.sh
+ *
  * Thread-safe: every public method ends in one synchronized write, so lines from
  * several client threads never mix.
  */
@@ -41,16 +46,22 @@ public final class WireLog {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
     private static BufferedWriter file; // null = terminal only
+    /** Print PING / PONG lines too (environment variable WIRELOG_PING=1). */
+    private static final boolean SHOW_HEARTBEAT = "1".equals(System.getenv("WIRELOG_PING"));
+    private static final java.util.regex.Pattern HEARTBEAT =
+            java.util.regex.Pattern.compile("REQ\\|\\d+\\|PING|RES\\|\\d+\\|OK\\|PONG");
 
     private WireLog() {}
 
     /** A line read from a TCP socket. peer = "ip:port", user = username or "-" before login. */
     public static void received(String peer, String user, String line) {
+        if (hidden(line)) return;
         print("[TCP] " + who(peer, user) + " << " + describeTcp(line));
     }
 
     /** A line written to a TCP socket. */
     public static void sent(String peer, String user, String line) {
+        if (hidden(line)) return;
         print("[TCP] " + who(peer, user) + " >> " + describeTcp(line));
     }
 
@@ -138,6 +149,15 @@ public final class WireLog {
         } catch (ProtocolException e) {
             return "bad Base64URL";
         }
+    }
+
+    /** True for a heartbeat line: REQ|n|PING or RES|n|OK|PONG (nothing else, not an ERROR). */
+    static boolean isHeartbeat(String line) {
+        return line != null && HEARTBEAT.matcher(line).matches();
+    }
+
+    private static boolean hidden(String line) {
+        return !SHOW_HEARTBEAT && isHeartbeat(line);
     }
 
     /** Cuts text to 200 characters + "...(N chars)". */

@@ -45,19 +45,33 @@ public class ProjectListView extends BorderPane {
 
     public ProjectListView(ClientApp app) {
         this.app = app;
-        setPadding(new Insets(12));
+        setPadding(new Insets(16));
 
         // ---- center: my projects (UC-04)
         Label header = new Label("My projects");
-        header.setStyle("-fx-font-size: 16; -fx-font-weight: bold;");
+        header.getStyleClass().add("section-title");
         list.setPlaceholder(new Label("No projects yet - create one or wait for an invitation")); // A1
         list.setCellFactory(v -> new ListCell<>() {
             @Override
             protected void updateItem(ProjectItem p, boolean empty) {
                 super.updateItem(p, empty);
-                setText(empty || p == null ? null
-                        : p.name() + "    [" + (p.role().equals("OWNER") ? "Owner" : "Member") + "]    "
-                        + p.memberCount() + " member(s)");
+                setText(null);
+                if (empty || p == null) {
+                    setGraphic(null);
+                    return;
+                }
+                Label name = new Label(p.name());
+                name.getStyleClass().add("item-title");
+                Label role = new Label(p.role().equals("OWNER") ? "Owner" : "Member");
+                role.getStyleClass().add("badge");
+                if (p.role().equals("OWNER")) role.getStyleClass().add("owner");
+                Label count = new Label(p.memberCount() + " member(s)");
+                count.getStyleClass().add("muted");
+                javafx.scene.layout.Region gap = new javafx.scene.layout.Region();
+                HBox.setHgrow(gap, Priority.ALWAYS);
+                HBox row = new HBox(10, name, role, gap, count);
+                row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                setGraphic(row);
             }
         });
         list.setOnMouseClicked(e -> {
@@ -65,32 +79,50 @@ public class ProjectListView extends BorderPane {
             if (e.getClickCount() == 2 && p != null) app.openProject(p.id(), p.name(), p.role());
         });
         Button open = new Button("Open");
+        open.getStyleClass().add("primary");
         open.setOnAction(e -> {
             ProjectItem p = list.getSelectionModel().getSelectedItem();
             if (p != null) app.openProject(p.id(), p.name(), p.role());
         });
         retry.setVisible(false);
+        retry.managedProperty().bind(retry.visibleProperty());
         retry.setOnAction(e -> reload());
         VBox.setVgrow(list, Priority.ALWAYS);
-        setCenter(new VBox(8, header, list, new HBox(8, open, retry, listStatus)));
+        listStatus.getStyleClass().add("muted");
+        HBox actions = new HBox(8, open, retry, listStatus);
+        actions.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        VBox projects = new VBox(10, header, list, actions);
+        projects.getStyleClass().add("card");
+        setCenter(projects);
 
         // ---- bottom: create project (UC-05)
         description.setPrefRowCount(3);
         description.setWrapText(true);
         name.textProperty().addListener((o, a, b) -> nameCounter.setText(b.trim().length() + "/100"));
         description.textProperty().addListener((o, a, b) -> descCounter.setText(b.trim().length() + "/1000"));
-        formError.setStyle("-fx-text-fill: #c0392b;");
+        formError.getStyleClass().add("error-text");
+        nameCounter.getStyleClass().add("muted");
+        descCounter.getStyleClass().add("muted");
+        create.getStyleClass().add("primary");
         create.setOnAction(e -> create());
-        VBox form = new VBox(6, new Label("New project"),
-                new HBox(8, new Label("Name"), name, nameCounter),
-                new HBox(8, new Label("Description (optional)"), descCounter), description,
-                new HBox(8, create, formError));
-        form.setPadding(new Insets(12, 0, 0, 0));
+        name.setPromptText("Project name");
+        HBox.setHgrow(name, Priority.ALWAYS);
+        Label formTitle = new Label("New project");
+        formTitle.getStyleClass().add("section-title");
+        HBox createRow = new HBox(8, create, formError);
+        createRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        HBox nameRow = new HBox(8, name, nameCounter);
+        nameRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        VBox form = new VBox(8, formTitle, nameRow,
+                new HBox(8, new Label("Description (optional)"), descCounter), description, createRow);
+        form.getStyleClass().add("card");
+        BorderPane.setMargin(form, new Insets(14, 0, 0, 0));
         setBottom(form);
 
         // ---- right: invitations (UC-08)
-        invitationBox.setPadding(new Insets(0, 0, 0, 12));
-        invitationBox.setPrefWidth(280);
+        invitationBox.setPrefWidth(290);
+        invitationBox.getStyleClass().add("card");
+        BorderPane.setMargin(invitationBox, new Insets(0, 0, 0, 14));
         setRight(invitationBox);
         app.invitations().addListener(invitationListener);
         showInvitations();
@@ -159,19 +191,26 @@ public class ProjectListView extends BorderPane {
     private void showInvitations() {
         invitationBox.getChildren().clear();
         Label header = new Label("Invitations (" + app.invitations().size() + ")");
-        header.setStyle("-fx-font-size: 16; -fx-font-weight: bold;");
+        header.getStyleClass().add("section-title");
         invitationBox.getChildren().add(header);
+        if (app.invitations().isEmpty()) {
+            Label none = new Label("No pending invitations");
+            none.getStyleClass().add("muted");
+            invitationBox.getChildren().add(none);
+        }
         for (Invitation inv : List.copyOf(app.invitations())) {
             Label text = new Label(inv.ownerUsername() + " invited you to \"" + inv.projectName() + "\"");
             text.setWrapText(true);
             Button accept = new Button("Accept");
+            accept.getStyleClass().addAll("success", "small");
             Button decline = new Button("Decline");
+            decline.getStyleClass().add("small");
             Label result = new Label();
-            result.setStyle("-fx-text-fill: #c0392b;");
+            result.getStyleClass().add("error-text");
             accept.setOnAction(e -> respond(inv, "ACCEPT", accept, decline, result));
             decline.setOnAction(e -> respond(inv, "DECLINE", accept, decline, result));
-            VBox card = new VBox(4, text, new HBox(6, accept, decline), result);
-            card.setStyle("-fx-border-color: #ccd; -fx-padding: 6;");
+            VBox card = new VBox(6, text, new HBox(6, accept, decline), result);
+            card.getStyleClass().add("invite-card");
             invitationBox.getChildren().add(card);
         }
     }

@@ -1,6 +1,5 @@
 package vn.hust.taskmanager.client.ui;
 
-import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
@@ -14,7 +13,7 @@ import vn.hust.taskmanager.common.Message;
 /**
  * One open project with 4 tabs: Tasks | Gantt | Members | Chat.
  * Each tab is its own class so the two team members edit different files:
- *   Members -> MembersTab (STEP 10, Hương)   Tasks -> STEP 11, Gantt -> STEP 12 (Ngọc)   Chat -> STEP 16 (Hương)
+ *   Members -> MembersTab (STEP 10, Hương)   Tasks -> STEP 11, Gantt -> STEP 12 (Ngọc)   Chat -> ChatTab (STEP 16, Hương)
  * Replace a placeholder(...) with the real tab class in its step.
  */
 public class ProjectView extends BorderPane {
@@ -22,32 +21,47 @@ public class ProjectView extends BorderPane {
     private final long projectId;
     private final String role;
     private final MembersTab members;
+    private final ChatTab chat;
+    private final Tab chatTab;
+    private int unread = 0;
 
     public ProjectView(ClientApp app, long projectId, String name, String role) {
         this.app = app;
         this.projectId = projectId;
         this.role = role;
         this.members = new MembersTab(app, projectId, role);
+        this.chat = new ChatTab(app, projectId);
 
         Button back = new Button("< My projects");
         back.setOnAction(e -> app.showProjects());
-        Label title = new Label(name + "   [" + (isOwner() ? "Owner" : "Member") + "]");
-        title.setStyle("-fx-font-size: 16; -fx-font-weight: bold;");
-        HBox header = new HBox(12, back, title);
-        header.setPadding(new Insets(8));
+        Label title = new Label(name);
+        title.getStyleClass().add("title");
+        Label badge = new Label(isOwner() ? "Owner" : "Member");
+        badge.getStyleClass().add("badge");
+        if (isOwner()) badge.getStyleClass().add("owner");
+        HBox header = new HBox(12, back, title, badge);
+        header.getStyleClass().add("project-header");
         setTop(header);
 
         TabPane tabs = new TabPane(
                 new Tab("Tasks", placeholder("Tasks - STEP 11 (UC-09, UC-10)")),
                 new Tab("Gantt", placeholder("Gantt chart - STEP 12 (UC-11)")),
                 new Tab("Members", members),
-                new Tab("Chat", placeholder("Chat - STEP 16 (UC-17)")));
+                chatTab = new Tab("Chat", chat));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        chatTab.setOnSelectionChanged(e -> {                  // UC-17 step 4: badge cleared when opened
+            if (chatTab.isSelected()) {
+                unread = 0;
+                chatTab.setText("Chat");
+            }
+        });
         setCenter(tabs);
     }
 
     private static StackPane placeholder(String text) {
-        return new StackPane(new Label(text));
+        Label l = new Label(text);
+        l.getStyleClass().add("muted");
+        return new StackPane(l);
     }
 
     public long projectId() {
@@ -61,12 +75,19 @@ public class ProjectView extends BorderPane {
     /** Reload every tab (when the project opens and after a reconnect). */
     public void reload() {
         members.reload();
+        chat.reload();
     }
 
     /** Events for the open project. Each tab ignores events of other projects. */
     public void onEvent(Message evt) {
         switch (evt.head()) {
             case "MEMBER_JOINED" -> members.onMemberJoined(evt);
+            case "CHAT_MESSAGE" -> {
+                if (chat.onChatMessage(evt) && !chatTab.isSelected()) {
+                    unread++;
+                    chatTab.setText("Chat (" + unread + ")");  // unread badge when chat is not open
+                }
+            }
             default -> { /* TASK_*, COMMENT_ADDED, CHAT_MESSAGE ... added by later steps */ }
         }
     }

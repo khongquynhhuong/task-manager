@@ -5,6 +5,8 @@ import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import vn.hust.taskmanager.common.ProtocolException;
 import vn.hust.taskmanager.server.db.Database;
 
@@ -24,9 +26,30 @@ import vn.hust.taskmanager.server.db.Database;
 public class OnlineRegistry {
     private final ConcurrentHashMap<String, Session> online = new ConcurrentHashMap<>();
     private final Database db;
+    private final List<Consumer<Session>> logoutListeners = new CopyOnWriteArrayList<>();
 
     public OnlineRegistry(Database db) {
         this.db = db;
+    }
+
+    /** Clean-up that must run when a session ends (CallManager: end its call). */
+    public void addLogoutListener(Consumer<Session> listener) {
+        logoutListeners.add(listener);
+    }
+
+    /**
+     * THE shared clean-up for UC-19 step 2, used in 3 cases: LOGOUT, the app closed (read() = -1)
+     * and the connection lost (45 s idle). Ends the session's call (peer gets PEER_DISCONNECTED),
+     * removes the user from the online map, sets the session to logged out.
+     * Open uploads (UC-15, step 14) are added here as another listener.
+     */
+    public void logout(Session session) {
+        if (!session.isLoggedIn()) return;
+        for (Consumer<Session> l : logoutListeners) {
+            l.accept(session);
+        }
+        remove(session.username(), session); // only if not already replaced by a newer login
+        session.logout();
     }
 
     /** Marks the user online on this session. Returns the session it replaced, or null. */

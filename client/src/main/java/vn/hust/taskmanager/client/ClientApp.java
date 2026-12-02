@@ -10,13 +10,18 @@ import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.stage.Stage;
 import vn.hust.taskmanager.client.net.Connection;
 import vn.hust.taskmanager.client.net.Heartbeat;
+import vn.hust.taskmanager.client.ui.CallWindow;
 import vn.hust.taskmanager.client.ui.ErrorMessages;
 import vn.hust.taskmanager.client.ui.ErrorMessages.Failure;
 import vn.hust.taskmanager.client.ui.LoginView;
@@ -49,6 +54,9 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     private final BorderPane root = new BorderPane();
     private final Label status = new Label();
     private final Button retryButton = new Button("Retry");
+    private final Label userLabel = new Label();
+    private final Button logoutButton = new Button("Log out");
+    private CallWindow call;                 // the call in progress, or null (one at a time)
 
     private volatile Connection conn;
     private String host;
@@ -71,16 +79,31 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         this.stage = stage;
         status.setPadding(new Insets(4, 8, 4, 8));
         retryButton.setVisible(false);
+        retryButton.managedProperty().bind(retryButton.visibleProperty());
         retryButton.setOnAction(e -> {
             retryButton.setVisible(false);
             heartbeat.connectionLost(); // UC-03 E3: try the 10 attempts again
         });
-        HBox top = new HBox(8, status, retryButton);
-        top.setStyle("-fx-background-color: #eef2f7;");
+        Label brand = new Label("Task Manager");
+        brand.getStyleClass().add("brand");
+        status.getStyleClass().add("status-text");
+        userLabel.getStyleClass().add("user-label");
+        logoutButton.getStyleClass().add("flat");
+        logoutButton.setOnAction(e -> logout());
+        logoutButton.setVisible(false);
+        logoutButton.managedProperty().bind(logoutButton.visibleProperty());
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox top = new HBox(12, brand, status, retryButton, spacer, userLabel, logoutButton);
+        top.getStyleClass().add("top-bar");
         root.setTop(top);
+        root.getStyleClass().add("app-root");
 
-        stage.setScene(new Scene(root, 900, 620));
+        Scene scene = new Scene(root, 980, 680);
+        applyStyle(scene);
+        stage.setScene(scene);
         stage.setOnCloseRequest(e -> {
+            if (call != null) call.hangUp();     // UC-19 A1: server also cleans up when the socket closes
             heartbeat.stop();
             if (conn != null) conn.close();
             Platform.exit();
@@ -95,8 +118,16 @@ public class ClientApp extends Application implements Heartbeat.Owner {
 
     // ---------------------------------------------------------------- screens
 
+    /** The shared stylesheet (app.css) for the main window and the call window. */
+    public void applyStyle(Scene scene) {
+        var css = ClientApp.class.getResource("app.css");
+        if (css != null) scene.getStylesheets().add(css.toExternalForm());
+    }
+
     public void showLogin(String info) {
         leaveProjectList();
+        userLabel.setText("");
+        logoutButton.setVisible(false);
         projectView = null;
         stage.setTitle("Task Manager - Log in");
         root.setCenter(new LoginView(this, host == null ? "127.0.0.1:5000" : host + ":" + port, info));
@@ -108,6 +139,8 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         projectView = null;
         projectListView = new ProjectListView(this);
         stage.setTitle("Task Manager - " + displayName + " (" + username + ")");
+        userLabel.setText(displayName + "  @" + username);
+        logoutButton.setVisible(true);
         root.setCenter(projectListView);
         projectListView.reload();
     }
@@ -134,6 +167,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
 
     public Connection connection() {
         return conn;
+    }
+
+    /** Server IP / name typed at login; the UDP relay is on the same machine (UC-18 step 5). */
+    public String serverHost() {
+        return host;
     }
 
     /**
@@ -230,8 +268,28 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         showProjects();
     }
 
+    /**
+     * UC-19: confirm if a call is running, send LOGOUT, then log out locally whatever the
+     * answer is (E3: no response / connection lost -> the server cleans up when it notices).
+     */
+    private void logout() {
+        if (call != null) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "End the call and log out?",
+                    ButtonType.OK, ButtonType.CANCEL);
+            confirm.setHeaderText(null);
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        }
+        heartbeat.stop(); // step 4: stop PING now, the user is leaving
+        Consumer<Object> done = x -> {
+            logoutLocally();
+            showLogin("You have logged out");
+        };
+        call(Command.LOGOUT, logoutButton, done::accept, done::accept);
+    }
+
     /** Forget the user (credentials cleared from memory, UC-19 step 4). */
     private void logoutLocally() {
+        if (call != null) call.finish("Logged out");
         heartbeat.stop();
         username = null;
         password = null;
@@ -249,6 +307,26 @@ public class ClientApp extends Application implements Heartbeat.Owner {
 
     public ObservableList<Invitation> invitations() {
         return invitations;
+    }
+
+    // ---------------------------------------------------------------- calls (UC-18)
+
+    /** Call button in the Members tab. One call at a time (the server also answers 506). */
+    public void startCall(long projectId, String callee) {
+        if (call != null) {
+            showInfo("End your current call first");
+            return;
+        }
+        call = CallWindow.outgoing(this, projectId, callee);
+    }
+
+    public boolean inCall() {
+        return call != null;
+    }
+
+    /** Called by CallWindow when its call is over. */
+    public void callFinished(CallWindow w) {
+        if (call == w) call = null;
     }
 
     // ---------------------------------------------------------------- Heartbeat.Owner (timer thread)
@@ -276,7 +354,10 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     @Override
     public void onConnectionLost() {
         WireLog.socket("connection lost -> reconnecting every 3 s, max 10 times");
-        Platform.runLater(() -> showInfo("Reconnecting..."));
+        Platform.runLater(() -> {
+            showInfo("Reconnecting...");
+            if (call != null) call.finish("Connection to the server lost"); // server ends it too (E10)
+        });
     }
 
     @Override
@@ -313,6 +394,13 @@ public class ClientApp extends Application implements Heartbeat.Owner {
                 case "SESSION_REPLACED" -> {       // UC-02 A2
                     logoutLocally();
                     showLogin("You signed in on another device");
+                }
+                case "CALL_INCOMING" -> {          // UC-18 step 2: personal event
+                    long id = Long.parseLong(evt.field(0));
+                    if (call == null) call = CallWindow.incoming(this, id, evt.field(2));
+                }
+                case "CALL_ACCEPTED", "CALL_REJECTED", "CALL_ENDED" -> {
+                    if (call != null) call.onEvent(evt);
                 }
                 case "MEMBER_JOINED" -> {          // UC-08 step 4
                     showInfo(evt.field(1) + " joined a project");
