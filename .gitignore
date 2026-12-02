@@ -1,0 +1,9 @@
+target/
+data/
+logs/
+.claude/me.txt
+.claude/settings.local.json
+*.iml
+.idea/
+.vscode/
+.DS_Store
