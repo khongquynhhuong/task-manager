@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import org.sqlite.SQLiteConfig;
 import vn.hust.taskmanager.common.ProtocolException;
 
 /**
@@ -102,16 +103,19 @@ public class Database {
 
     /**
      * One connection per transaction: simple, each client thread has its own, and opening
-     * a local SQLite file is cheap.
+     * a local SQLite file is cheap. Settings are applied to EVERY connection:
+     *  - foreign_keys ON: SQLite ignores REFERENCES unless this is set per connection
+     *  - busy_timeout 5 s: wait for another writer instead of failing at once
+     *  - IMMEDIATE transactions: take the write lock at BEGIN. With the default DEFERRED mode two
+     *    threads can both read, then both ask to write, and SQLite fails one with SQLITE_BUSY
+     *    at once (deadlock, busy_timeout does not help) -> 900 instead of 201 in UC-01 E2.
      */
     private Connection open() throws SQLException {
-        Connection c = DriverManager.getConnection(url);
-        try (PreparedStatement fk = c.prepareStatement("PRAGMA foreign_keys = ON");
-             PreparedStatement busy = c.prepareStatement("PRAGMA busy_timeout = " + BUSY_TIMEOUT_MS)) {
-            fk.execute();   // SQLite ignores REFERENCES unless this is set on EVERY connection
-            busy.execute(); // constant from this class, not user input
-        }
-        return c;
+        SQLiteConfig config = new SQLiteConfig();
+        config.enforceForeignKeys(true);
+        config.setBusyTimeout(BUSY_TIMEOUT_MS);
+        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
+        return DriverManager.getConnection(url, config.toProperties());
     }
 
     private static String readSchema() throws IOException {

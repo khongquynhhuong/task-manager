@@ -37,6 +37,7 @@ import vn.hust.taskmanager.common.WireLog;
 public class ClientHandler implements Runnable {
     private final Socket socket;
     private final Dispatcher dispatcher;
+    private final OnlineRegistry online;
     private final Session session;
     private final String peer;
     private OutputStream out;
@@ -49,9 +50,10 @@ public class ClientHandler implements Runnable {
         }
     }
 
-    public ClientHandler(Socket socket, Dispatcher dispatcher) {
+    public ClientHandler(Socket socket, Dispatcher dispatcher, OnlineRegistry online) {
         this.socket = socket;
         this.dispatcher = dispatcher;
+        this.online = online;
         this.session = new Session(this);
         this.peer = socket.getRemoteSocketAddress().toString().replace("/", "");
     }
@@ -72,6 +74,10 @@ public class ClientHandler implements Runnable {
             while ((line = readLine(in)) != null) {
                 WireLog.received(peer, user(), line);
                 send(dispatcher.dispatch(session, line));
+                // events that must follow this response (UC-02 A1: pending INVITATIONs after the LOGIN OK)
+                for (String after : session.takeAfterResponse()) {
+                    send(after);
+                }
             }
             WireLog.socket("read() returned -1 -> " + peer + " closed the connection");
         } catch (SocketTimeoutException e) {
@@ -85,8 +91,8 @@ public class ClientHandler implements Runnable {
             if (!closed) WireLog.socket("read error from " + peer + ": " + e.getMessage());
         } finally {
             close("end of connection");
-            // UC-19 step 2 clean-up: remove from OnlineRegistry (step 07), end call (step 17),
-            // delete open uploads (step 14) are added here by those steps.
+            // UC-19 step 2 clean-up. End call (step 17) and delete open uploads (step 14) go here too.
+            online.remove(session.username(), session); // only if not already replaced by a newer login
             session.logout();
         }
     }

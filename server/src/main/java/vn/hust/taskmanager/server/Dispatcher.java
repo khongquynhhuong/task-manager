@@ -68,8 +68,10 @@ public class Dispatcher {
             return MessageCodec.ok(requestId, handler.handle(session, request));
 
         } catch (ProtocolException e) {
+            session.takeAfterResponse(); // a failed request sends no follow-up events
             return MessageCodec.error(requestId, e.error(), e.getMessage());
         } catch (RuntimeException e) {
+            session.takeAfterResponse();
             // Bug or database/disk failure: details stay in the server log only.
             WireLog.error(Thread.currentThread().getName() + " while handling: " + WireLog.cut(line), e);
             return MessageCodec.error(requestId, ErrorCode.INTERNAL_ERROR, "internal server error");

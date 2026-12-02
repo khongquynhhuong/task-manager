@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.db.Database;
+import vn.hust.taskmanager.server.handlers.AuthHandler;
 
 /**
  * Entry point of the central server.
@@ -38,7 +39,9 @@ public final class ServerMain {
 
         // Every feature step registers its handlers here, BEFORE the server starts accepting.
         Dispatcher dispatcher = new Dispatcher();
+        OnlineRegistry online = new OnlineRegistry(db);
+        new AuthHandler(db, online).registerAll(dispatcher);        // UC-01, UC-02
 
-        new TcpServer(tcpPort, dispatcher).run(); // blocks forever on the main thread
+        new TcpServer(tcpPort, dispatcher, online).run(); // blocks forever on the main thread
     }
 }
