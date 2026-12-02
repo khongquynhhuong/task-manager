@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven settings for THIS project only (used through .mvn/maven.config).
+  Empty on purpose: no company mirror or proxy, so every library comes straight from
+  Maven Central. Your own ~/.m2/settings.xml is not read for this project; other
+  projects on your machine keep using it. Downloads still go to ~/.m2/repository.
+-->
+<settings/>

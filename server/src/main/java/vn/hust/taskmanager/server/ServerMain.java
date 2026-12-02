@@ -5,6 +5,8 @@ import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.db.Database;
 import vn.hust.taskmanager.server.handlers.AuthHandler;
+import vn.hust.taskmanager.server.handlers.MemberHandler;
+import vn.hust.taskmanager.server.handlers.ProjectHandler;
 
 /**
  * Entry point of the central server.
@@ -41,6 +43,8 @@ public final class ServerMain {
         Dispatcher dispatcher = new Dispatcher();
         OnlineRegistry online = new OnlineRegistry(db);
         new AuthHandler(db, online).registerAll(dispatcher);        // UC-01, UC-02
+        new ProjectHandler(db).registerAll(dispatcher);             // UC-04, UC-05
+        new MemberHandler(db, online).registerAll(dispatcher);      // UC-06, UC-07, UC-08
 
         new TcpServer(tcpPort, dispatcher, online).run(); // blocks forever on the main thread
     }

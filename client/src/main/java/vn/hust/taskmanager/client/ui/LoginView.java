@@ -1,0 +1,152 @@
+package vn.hust.taskmanager.client.ui;
+
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.VBox;
+import vn.hust.taskmanager.client.ClientApp;
+import vn.hust.taskmanager.client.net.ResponseReader;
+import vn.hust.taskmanager.common.Base64Url;
+import vn.hust.taskmanager.common.Command;
+import vn.hust.taskmanager.common.ProtocolException;
+import vn.hust.taskmanager.common.Validators;
+
+/**
+ * UC-01 Register and UC-02 Log in, plus the server address "ip:port".
+ * Client checks use the same Validators as the server; the button is disabled while waiting.
+ */
+public class LoginView extends VBox {
+    private final ClientApp app;
+    private final TextField server = new TextField();
+    private final TextField username = new TextField();
+    private final PasswordField password = new PasswordField();
+    private final PasswordField confirm = new PasswordField();
+    private final TextField displayName = new TextField();
+    private final Label title = new Label();
+    private final Label error = new Label();
+    private final Button submit = new Button();
+    private final Hyperlink switchMode = new Hyperlink();
+    private final GridPane form = new GridPane();
+    private boolean registerMode = false;
+
+    public LoginView(ClientApp app, String serverAddress, String info) {
+        this.app = app;
+        server.setText(serverAddress);
+        title.setStyle("-fx-font-size: 20; -fx-font-weight: bold;");
+        error.setStyle("-fx-text-fill: #c0392b;");
+        error.setWrapText(true);
+        if (info != null) error.setText(info);
+        form.setHgap(8);
+        form.setVgap(8);
+        submit.setDefaultButton(true);
+        submit.setOnAction(e -> submit());
+        switchMode.setOnAction(e -> setMode(!registerMode));
+
+        setSpacing(12);
+        setPadding(new Insets(40));
+        setAlignment(Pos.TOP_CENTER);
+        setMaxWidth(420);
+        getChildren().addAll(title, form, submit, error, switchMode);
+        setMode(false);
+    }
+
+    private void setMode(boolean register) {
+        registerMode = register;
+        title.setText(register ? "Create an account" : "Log in");
+        submit.setText(register ? "Register" : "Log in");
+        switchMode.setText(register ? "Already have an account? Log in" : "No account yet? Register");
+        form.getChildren().clear();
+        int row = 0;
+        form.addRow(row++, new Label("Server (ip:port)"), server);
+        form.addRow(row++, new Label("Username"), username);
+        form.addRow(row++, new Label("Password"), password);
+        if (register) {
+            form.addRow(row++, new Label("Confirm password"), confirm);
+            form.addRow(row, new Label("Display name"), displayName);
+        }
+    }
+
+    private void submit() {
+        error.setText("");
+        // UC-01 A1 / UC-02: the client lower-cases the username before checking and sending
+        String user = username.getText().trim().toLowerCase();
+        username.setText(user);
+        String pw = password.getText();
+        String host;
+        int port;
+        try {
+            String[] hp = server.getText().trim().split(":");
+            if (hp.length != 2 || hp[0].isBlank()) throw new IllegalArgumentException();
+            host = hp[0];
+            port = Integer.parseInt(hp[1]);
+            if (port < 1 || port > 65535) throw new IllegalArgumentException();
+        } catch (RuntimeException e) {
+            error.setText("Server must look like 127.0.0.1:5000");
+            return;
+        }
+        String name;
+        try {
+            Validators.username(user);
+            if (registerMode) {
+                Validators.password(pw);                   // 8-64
+                if (!pw.equals(confirm.getText())) {       // client only (UC-01 field table)
+                    error.setText("Passwords do not match");
+                    return;
+                }
+                name = Validators.shortText(displayName.getText(), 1, 50);
+            } else {
+                Validators.password(pw, 1, 64);            // UC-02: not empty, length not re-checked
+                name = null;
+            }
+        } catch (ProtocolException e) {
+            error.setText(e.getMessage());                 // inline error, nothing sent
+            return;
+        }
+
+        submit.setDisable(true);
+        app.ensureConnected(host, port).whenComplete((ok, err) -> javafx.application.Platform.runLater(() -> {
+            submit.setDisable(false);
+            if (err != null) {
+                error.setText("Cannot connect to " + host + ":" + port + " (" + rootMessage(err) + ")");
+                return;
+            }
+            if (registerMode) register(user, pw, name);
+            else login(user, pw);
+        }));
+    }
+
+    private void register(String user, String pw, String name) {
+        app.call(Command.REGISTER, submit, res -> {
+            setMode(false);                                 // UC-01 step 4: open Log in, username filled
+            password.clear();
+            confirm.clear();
+            error.setText("Registration successful, please log in");
+        }, fail -> error.setText(fail.text()), user, Base64Url.encodeText(pw), Base64Url.encodeText(name));
+    }
+
+    private void login(String user, String pw) {
+        app.call(Command.LOGIN, submit, res -> {
+            try {
+                ResponseReader.fieldCount(res, 2);          // OK|userId|b64 displayName
+                long id = ResponseReader.number(res.field(0));
+                String display = Base64Url.decodeText(res.field(1));
+                app.onLoggedIn(user, pw, id, display);
+            } catch (ResponseReader.UnexpectedResponseException | ProtocolException e) {
+                error.setText(e.getMessage());
+            }
+        }, fail -> {
+            error.setText(fail.text());
+            if (fail.code() == 202) password.clear();       // UC-02 E1: password field cleared
+        }, user, Base64Url.encodeText(pw));
+    }
+
+    private static String rootMessage(Throwable t) {
+        while (t.getCause() != null) t = t.getCause();
+        return t.getMessage();
+    }
+}
