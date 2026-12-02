@@ -7,7 +7,7 @@ Cột **Phụ trách** quyết định `/next` sẽ đưa bước nào cho ai. M
 |---|---|---|---|---|
 | [x] | 00 | Làm quen dự án, build | Hương (base) | — |
 | [x] | 01 | Base64URL + Validators | Hương (base) | 00 |
-| [ ] | 02 | Command, MessageCodec, WireLog | Hương (base) | 01 |
+| [x] | 02 | Command, MessageCodec, WireLog | Hương (base) | 01 |
 | [ ] | 03 | Server TCP: bind, accept, thread | Hương (base) | 02 |
 | [ ] | 04 | Dispatcher, phiên, PING, 128 KB, 45 s | Hương (base) | 03 |
 | [ ] | 05 | Connection phía client + console client | Hương (base) | 04 |
@@ -35,3 +35,4 @@ Trong lúc Hương làm base, Ngọc review từng Pull Request bằng `/explain
 <!-- Claude thêm một dòng sau mỗi bước: ngày · bước · ai làm · ghi chú ngắn -->
 - 2026-12-02 · 00 · Hương · Orientation done; build OK (install/test exit 0, no tests yet); nc TCP/UDP + Base64URL padding tried
 - 2026-12-02 · 01 · Hương · Base64Url + Validators (+password, not trimmed); 22 tests pass. Decided: plain integers keep leading zeros allowed (design literal); long text accepts LF only, client normalizes CRLF→LF in step 08
+- 2026-12-02 · 02 · Hương · Command params for all 27 commands, MessageCodec (split keeps empty fields, RES|0 only for ERROR), WireLog (B64 decoded, password masked also in raw line, chunk length, cut at 200); 54 tests pass. Open for step 04: enum allowed values not stored in Command; LOGIN password 1–64 vs REGISTER 8–64

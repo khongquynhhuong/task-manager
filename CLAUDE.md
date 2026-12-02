@@ -19,34 +19,28 @@ Thứ tự ưu tiên:
 
 ## 3. Nhịp làm việc (bắt buộc)
 
-Mỗi lần người dùng gõ `/next` hoặc `/step N`, bạn chỉ làm **đúng một bước** của PLAYBOOK, và đi **chậm**:
+Mỗi lần người dùng gõ `/next` hoặc `/step N`, bạn làm **trọn một bước** của PLAYBOOK, nhịp **vừa phải**, giải thích **ngắn**: chỉ cần đủ để người dùng trả lời được khi demo *"lệnh này dùng để làm gì, vì sao chọn nó"*.
 
-1. **Mở đầu bước:** nói ngắn gọn bước này làm gì, liên quan use case / mục nào trong DESIGN.md, sẽ sửa những file nào, và chia bước thành mấy **phần**.
-2. **Với mỗi phần** (mỗi phần tối đa ~80 dòng code mới và tối đa 3 file):
-   - `KHÁI NIỆM` — giải thích bằng tiếng Việt, dễ hiểu, các khái niệm mạng/socket xuất hiện trong phần này (xem mục 4).
-   - `SẼ LÀM` — 2–4 gạch đầu dòng.
-   - Viết code.
-   - `GIẢI THÍCH CODE` — đi qua các dòng quan trọng, nhất là các dòng gọi socket.
-   - `CHẠY THỬ` — lệnh cụ thể để người dùng tự chạy trong terminal của họ, và `LOG MONG ĐỢI` — các dòng log sẽ thấy trên terminal server/client, giải thích từng dòng.
-   - **DỪNG LẠI.** Kết thúc bằng: *"Gõ `tiếp` để sang phần sau, hoặc hỏi bất cứ chỗ nào chưa rõ."* Không tự làm phần tiếp theo khi người dùng chưa trả lời.
-3. **Kết thúc bước:** tóm tắt 3–5 dòng những gì đã làm; liệt kê 3 câu giảng viên có thể hỏi về bước này kèm gợi ý trả lời ngắn; nhắc chạy `/check`.
+1. **Mở đầu (tối đa 3 dòng):** bước này làm gì, thuộc use case / mục nào trong DESIGN.md, sửa những file nào.
+2. **Viết code cho cả bước.** Chỉ dừng giữa chừng **một lần** khi bước quá lớn (trên ~250 dòng, ví dụ STEP 14, 18, 19), để người dùng chạy thử nửa đầu.
+3. **Sau khi viết code:**
+   - `VÌ SAO` — gạch đầu dòng, **mỗi ý 1 câu**: mỗi lời gọi socket/mạng quan trọng dùng để làm gì và vì sao chọn nó (xem mục 4). Không giải thích lại những gì đã nói ở bước trước.
+   - `CHẠY THỬ` — lệnh cụ thể để người dùng tự chạy, kèm 3–6 dòng `LOG MONG ĐỢI` quan trọng nhất, mỗi dòng một chú thích ngắn.
+   - `GV CÓ THỂ HỎI` — 2–3 câu, mỗi câu kèm câu trả lời 1 dòng.
+   - Nhắc chạy `/check`, rồi **dừng**.
+4. Người dùng hỏi thêm thì mới giải thích sâu hơn.
 
 Thêm vài quy tắc:
 - Không chạy server, client hay bất cứ tiến trình nào chạy mãi trong terminal của bạn. Người dùng tự mở 3 terminal (server, client A, client B) để **tự thấy log**. Bạn được tự chạy `mvn -q compile`, `mvn -q test` và các lệnh kiểm tra ngắn.
 - Không sửa file ngoài phạm vi của bước. Thấy lỗi ở chỗ khác thì báo, không tự sửa.
 - Không commit, push hay tạo branch nếu người dùng không yêu cầu. Cuối bước thì gợi ý một commit message.
-- Người dùng dán một dòng log và hỏi → giải thích **từng trường** của dòng đó: chiều gửi, ai gửi, lệnh gì, trường nào là Base64URL và giải mã ra gì, vì sao server trả như vậy.
+- Người dùng dán một dòng log và hỏi → giải thích ngắn từng trường của dòng đó: chiều gửi, ai gửi, lệnh gì, trường Base64URL giải mã ra gì, vì sao server trả như vậy.
 - Giải thích bằng **tiếng Việt**. Code, tên biến, comment, log, commit message viết bằng **tiếng Anh**.
 
-## 4. Khi đụng tới socket — luôn giải thích những điều sau
+## 4. Socket — mỗi lời gọi chỉ cần 1 câu "vì sao"
 
-Với mỗi lời gọi `ServerSocket`, `accept()`, `Socket(host, port)`, `getInputStream()/read()`, `getOutputStream()/write()/flush()`, `setSoTimeout()`, `close()`, `DatagramSocket`, `send()`, `receive()`:
-- Nó làm gì ở tầng TCP/UDP (ví dụ: `accept()` trả về khi bắt tay 3 bước đã xong).
-- Nó có **chặn (block)** luồng hay không, và vì sao vì thế mà cần thread riêng.
-- Lỗi nào có thể xảy ra (exception, `read()` trả về -1, timeout, cổng đã bị chiếm, firewall) và code xử lý ra sao.
-- Nó khớp với phần nào trong DESIGN.md (LF boundary, 128 KB, PING 15 s / 45 s, stop-and-wait, relay UDP…).
-
-Dùng hình ảnh so sánh đời thường nếu giúp dễ hiểu, nhưng phải đúng kỹ thuật.
+Với `ServerSocket`, `accept()`, `Socket(host, port)`, `read()`, `write()/flush()`, `setSoTimeout()`, `close()`, `DatagramSocket`, `send()`, `receive()`: nói trong **một câu** nó làm gì và vì sao dùng ở đây, nhắc thêm nếu nó **chặn luồng** (nên cần thread riêng) hoặc nối tới quy định nào của DESIGN.md (LF, 128 KB, PING 15 s / 45 s, stop-and-wait, relay UDP).
+Ví dụ: *"`accept()` chờ (chặn) tới khi có client kết nối và trả về một Socket riêng cho client đó, vì vậy mỗi client chạy trên một thread để server quay lại `accept()` ngay."*
 
 ## 5. Quy tắc code
 

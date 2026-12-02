@@ -17,13 +17,13 @@ Tài liệu này dành cho cả hai thành viên. Chỉ cần làm theo đúng t
 |---|---|
 | `/next` | Làm bước tiếp theo **của bạn** trong `PROGRESS.md` (Claude hỏi bạn là ai ở lần đầu) |
 | `/step 09` | Làm đúng bước 09 (dùng khi hai người làm song song) |
-| `tiếp` | Sang phần tiếp theo trong cùng bước |
+| `tiếp` | Chỉ dùng khi bước lớn bị chia đôi (STEP 14, 18, 19) |
 | `/explain <chủ đề hoặc dòng log>` | Giải thích một khái niệm, một đoạn code hoặc **một dòng log** |
 | `/check` | Claude tự kiểm tra bước vừa làm có đúng DESIGN.md không, chạy test, rồi đánh dấu xong |
 | `/demo` | Hướng dẫn chạy 3 terminal để xem tính năng vừa làm và log tương ứng |
 | `/quiz` | Claude đóng vai giảng viên, hỏi bạn 5 câu về phần đã làm rồi chấm điểm |
 
-> Claude sẽ dừng sau mỗi phần nhỏ. Đó là chủ ý: đọc kỹ phần giải thích, tự chạy thử, rồi mới gõ `tiếp`.
+> Mỗi lần `/next`, Claude làm trọn một bước và giải thích ngắn gọn (mỗi lệnh socket một câu "vì sao"). Muốn hiểu sâu chỗ nào thì hỏi thêm hoặc dùng `/explain`.
 
 ### Cách mở 3 terminal khi chạy thử
 
