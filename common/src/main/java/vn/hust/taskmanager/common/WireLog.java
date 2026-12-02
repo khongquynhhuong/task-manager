@@ -25,6 +25,7 @@ import java.util.List;
  * 10:15:09.003 [UDP] 192.168.1.12:61001 alice    &lt;&lt; MEDIA|7|...|VIDEO|120|...  (1180 bytes)
  * 10:14:58.100 [SOCK] ServerSocket bound to 0.0.0.0:5000, waiting in accept()
  * 10:15:00.220 [SOCK] accept() -> new connection 192.168.1.12:53122, thread client-1
+ * 10:15:07.010 [CALL] call 7 RINGING alice -&gt; bob
  * </pre>
  * Direction is always from the point of view of the program that prints:
  *   "&lt;&lt;" = received from the socket, "&gt;&gt;" = written to the socket.
@@ -74,6 +75,11 @@ public final class WireLog {
     /** Socket life-cycle: bind, accept, connect, close, timeout, reconnect... */
     public static void socket(String text) {
         print("[SOCK] " + text);
+    }
+
+    /** Call state changes (UC-18): RINGING, ACTIVE, removed, ended on this client. */
+    public static void call(String text) {
+        print("[CALL] " + text);
     }
 
     /**

@@ -40,7 +40,6 @@ public final class ServerMain {
 
         Database db = new Database(dataDir.resolve("taskmanager.db"));
         db.init(); // creates data/taskmanager.db and the tables on first start
-        System.out.println("[DB] ready: " + dataDir.resolve("taskmanager.db").toAbsolutePath().normalize());
 
         // Every feature step registers its handlers here, BEFORE the server starts accepting.
         Dispatcher dispatcher = new Dispatcher();

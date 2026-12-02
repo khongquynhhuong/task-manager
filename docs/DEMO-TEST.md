@@ -26,8 +26,8 @@ Mở 3 terminal ở thư mục dự án:
 # T2 - client A (alice)
 ./scripts/run-client.sh
 
-# T3 - client B (bob). Không chạy lại install cùng lúc với T2:
-mvn -q -pl client javafx:run
+# T3 - client B (bob). Bỏ bước build vì T2 vừa build xong:
+./scripts/run-client.sh --no-build
 ```
 
 Hai cửa sổ JavaFX có thể chồng lên nhau, dùng Cmd+` để chuyển.
@@ -106,16 +106,16 @@ Cả hai mở dự án "Đồ án mạng" → tab **Chat**.
 > Hình lấy từ **webcam** (thư viện `webcam-capture` + driver native). Không có camera hoặc macOS chưa cho quyền
 > thì tự chuyển sang **hình mẫu thử** (nền màu + tên + đồng hồ + bóng chạy); dòng trạng thái của cửa sổ gọi ghi rõ
 > `video: camera: ...` hay `video: test pattern (...)`. Âm thanh dùng micro thật.
-> Lần đầu chạy, terminal client in vài dòng `SLF4J(W): No SLF4J providers...` và `objc[...] Class ... is implemented in both`: cảnh báo của thư viện, bỏ qua.
+> Các dòng hệ thống của macOS (`getApplicationProperty`, `IMKCFRunLoopWakeUpReliable`, `objc[...]`) đã được `run-client.sh` lọc bỏ.
 
 | # | Thao tác | Log T1 |
 |---|---|---|
-| 6.1 | T2 (alice) tab Members → nút **Call** cạnh bob | `<< CALL_INVITE\|1\|bob` → `>> RES\|..\|OK\|1` và `>> EVT\|CALL_INCOMING\|1\|1\|alice` cho bob; `[SOCK] call 1 RINGING alice -> bob` |
+| 6.1 | T2 (alice) tab Members → nút **Call** cạnh bob | `<< CALL_INVITE\|1\|bob` → `>> RES\|..\|OK\|1` và `>> EVT\|CALL_INCOMING\|1\|1\|alice` cho bob; `[CALL] call 1 RINGING alice -> bob` |
 | 6.2 | T3 (bob) cửa sổ "alice is calling you" → **Accept** | `<< CALL_RESPOND\|1\|ACCEPT` → `>> RES\|..\|OK\|1\|<token bob>\|5001`, `>> EVT\|CALL_ACCEPTED\|1\|<token alice>\|5001` cho alice |
 | 6.3 | (tự động) mỗi client mở UDP socket, gửi REGISTER | `[UDP] ... alice << REGISTER\|1\|<token>` → `[UDP] ... >> REGISTER_OK\|1` (2 lần: alice, bob) |
 | 6.4 | (tự động) media chạy | rất nhiều dòng `[UDP] << MEDIA\|1\|<token>\|AUDIO\|...` và `\|VIDEO\|seq\|ts\|part\|total\|...  (≈1100 bytes)` rồi `>> ... relay` |
 | 6.5 | Mỗi cửa sổ thấy hình người kia (to) và hình mình (nhỏ, góc phải). Bấm Mute / Camera off | log AUDIO hoặc VIDEO của bên đó dừng |
-| 6.6 | bob bấm **Hang up** | `<< CALL_END\|1\|HANG_UP` → `>> RES\|..\|OK\|1`, `>> EVT\|CALL_ENDED\|1\|HANG_UP` cho alice; `[SOCK] call 1 removed (...), media tokens no longer valid` |
+| 6.6 | bob bấm **Hang up** | `<< CALL_END\|1\|HANG_UP` → `>> RES\|..\|OK\|1`, `>> EVT\|CALL_ENDED\|1\|HANG_UP` cho alice; `[CALL] call 1 removed (...), media tokens no longer valid` |
 
 Các nhánh phụ (mỗi nhánh gọi lại từ đầu):
 
@@ -209,7 +209,7 @@ Mong đợi lần lượt: `OK`, `ERROR|101`, `ERROR|503`, `ERROR|407`, `OK`, `E
 | Hiện tượng | Cách xử lý |
 |---|---|
 | T1 không in gì / client "Connection refused" | AirPlay chiếm cổng 5000, hoặc server chưa build xong (lần đầu Maven tải thư viện lâu) |
-| `getApplicationProperty: called with invalid property` | Cảnh báo của macOS với JavaFX 21, bỏ qua |
+| Thấy dòng dạng `2026-12-03 00:37:35.627 java[66145:31909833] ...` (`getApplicationProperty`, `IMKCFRunLoopWakeUpReliable`) hoặc `objc[...]` | Do macOS in ra, vô hại. Client đang **không** chạy qua `./scripts/run-client.sh` (script lọc bỏ các dòng này). Tắt client và chạy lại bằng script |
 | Gọi được nhưng status "no microphone" | Cấp quyền Microphone cho ứng dụng terminal rồi chạy lại client |
 | "Call failed (no answer from the UDP relay)" | UDP 5001 bị chặn (firewall), hoặc nhập địa chỉ server sai |
 | Terminal chạy rất nhiều dòng `[UDP]` khi gọi | Bình thường: mọi datagram đều được log (quy định của dự án) |

@@ -104,7 +104,7 @@ public class CallManager {
         calls.put(call.id, call);
         // A3: no answer in 30 s -> removed, both sides told NO_ANSWER
         call.ringTimer = timer.schedule(() -> ringTimeout(call.id), ringTimeoutMs, TimeUnit.MILLISECONDS);
-        WireLog.socket("call " + call.id + " RINGING " + call.callerName + " -> " + call.calleeName);
+        WireLog.call("call " + call.id + " RINGING " + call.callerName + " -> " + call.calleeName);
         callee.send(MessageCodec.event("CALL_INCOMING",
                 Long.toString(call.id), Long.toString(projectId), call.callerName));
         return call.id;
@@ -134,7 +134,7 @@ public class CallManager {
         call.state = State.ACTIVE;
         call.callerToken = newToken();   // one token per participant: a stranger who learns
         call.calleeToken = newToken();   // one token cannot speak as the other side
-        WireLog.socket("call " + callId + " ACTIVE (media tokens issued)");
+        WireLog.call("call " + callId + " ACTIVE (media tokens issued)");
         call.caller.send(MessageCodec.event("CALL_ACCEPTED",
                 Long.toString(callId), call.callerToken, Integer.toString(udpPort)));
         return new Accepted(call.calleeToken, udpPort);
@@ -180,7 +180,7 @@ public class CallManager {
     private void remove(Call call, String why) {
         calls.remove(call.id);
         if (call.ringTimer != null) call.ringTimer.cancel(false);
-        WireLog.socket("call " + call.id + " removed (" + why + "), media tokens no longer valid");
+        WireLog.call("call " + call.id + " removed (" + why + "), media tokens no longer valid");
     }
 
     private boolean isBusy(String username) {

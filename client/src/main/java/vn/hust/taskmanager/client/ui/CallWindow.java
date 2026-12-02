@@ -289,7 +289,7 @@ public class CallWindow extends VBox {
         title.setText(reason);
         status.setText("");
         buttons.getChildren().clear();
-        WireLog.socket("call " + callId + " ended on this client: " + reason);
+        WireLog.call("call " + callId + " ended on this client: " + reason);
         app.callFinished(this);
         PauseTransition close = new PauseTransition(Duration.seconds(2));
         close.setOnFinished(e -> stage.close());
