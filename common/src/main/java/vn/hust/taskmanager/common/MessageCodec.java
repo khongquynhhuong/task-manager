@@ -70,6 +70,14 @@ public final class MessageCodec {
         return join(Protocol.REQ, Long.toString(requestId), command.name(), List.of(fields));
     }
 
+    /**
+     * REQ|requestId|&lt;rest as typed&gt; WITHOUT any check. Only for the console test client,
+     * which must be able to send wrong lines to show that the SERVER rejects them.
+     */
+    public static String rawRequest(long requestId, String commandAndFields) {
+        return Protocol.REQ + Protocol.SEPARATOR + requestId + Protocol.SEPARATOR + commandAndFields;
+    }
+
     /** RES|requestId|OK|f1|f2... */
     public static String ok(long requestId, List<String> fields) {
         return join(Protocol.RES, Long.toString(requestId), Protocol.OK, fields);

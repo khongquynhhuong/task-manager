@@ -172,4 +172,27 @@ class ValidatorsTest {
         ProtocolException e = assertThrows(ProtocolException.class, call);
         assertEquals(expected, e.error());
     }
+
+    // ---- checkRequest: all rules of one command (shared by server and client) ----
+
+    @Test
+    void checkRequestValidAndOptionalEmpty() throws Exception {
+        Validators.checkRequest(Command.CREATE_PROJECT, java.util.List.of(Base64Url.encodeText("Đồ án"), ""));
+        Validators.checkRequest(Command.PING, java.util.List.of());
+    }
+
+    @Test
+    void checkRequestErrorCodes() {
+        String title = Base64Url.encodeText("Design DB");
+        assertCode(ErrorCode.MALFORMED_MESSAGE,
+                () -> Validators.checkRequest(Command.PING, java.util.List.of("x")));               // count
+        assertCode(ErrorCode.MALFORMED_MESSAGE,
+                () -> Validators.checkRequest(Command.CREATE_PROJECT, java.util.List.of("a", ""))); // bad b64
+        assertCode(ErrorCode.MISSING_REQUIRED_FIELD,
+                () -> Validators.checkRequest(Command.GET_MEMBERS, java.util.List.of("")));
+        assertCode(ErrorCode.INVALID_INPUT,
+                () -> Validators.checkRequest(Command.RESPOND_INVITE, java.util.List.of("4", "REJECT")));
+        assertCode(ErrorCode.INVALID_INPUT, () -> Validators.checkRequest(Command.CREATE_TASK,
+                java.util.List.of("3", title, "", "2026-12-05", "2026-12-01")));                    // start > due
+    }
 }

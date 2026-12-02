@@ -105,6 +105,12 @@ class MessageCodecTest {
     }
 
     @Test
+    void rawRequestIsNotChecked() {
+        assertEquals("REQ|5|PING|x", MessageCodec.rawRequest(5, "PING|x"));
+        assertEquals("REQ|6|FOO", MessageCodec.rawRequest(6, "FOO"));
+    }
+
+    @Test
     void buildsResponsesAndEvents() throws Exception {
         assertEquals("RES|1|OK|7|QWxpY2U", MessageCodec.ok(1, List.of("7", "QWxpY2U")));
         assertEquals("RES|8|OK", MessageCodec.ok(8, List.of()));

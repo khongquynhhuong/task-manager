@@ -3,6 +3,7 @@ package vn.hust.taskmanager.common;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -13,7 +14,8 @@ import java.util.regex.Pattern;
  * Every method returns normally when the value is valid and throws
  * ProtocolException with 101 (empty) or 102 (wrong format / out of range) otherwise.
  *
- * STEP 01 - implement + unit tests for each rule (valid, boundary, invalid).
+ * checkRequest() applies all rules of one command at once (14.0 step 3): the server's
+ * Dispatcher and the client's Connection.send() call the same code.
  */
 public final class Validators {
     private static final Pattern USERNAME = Pattern.compile("^[a-z0-9_.-]{3,32}$");
@@ -180,5 +182,62 @@ public final class Validators {
             if (a.equals(value)) return value; // exact, case-sensitive: "todo" is rejected
         }
         throw invalid("value must be one of " + String.join(", ", allowed));
+    }
+
+    // ---- whole request (14.0 step 3), shared by Dispatcher and Connection ----
+
+    /**
+     * Field count + the section 12 rule of every parameter of the command + startDate <= dueDate.
+     * fields = the parameters only (without REQ|id|COMMAND), exactly as on the wire.
+     * Bad Base64URL or wrong count -> 100, empty required -> 101, rule broken -> 102.
+     */
+    public static void checkRequest(Command command, List<String> fields) throws ProtocolException {
+        List<Command.Param> params = command.params();
+        if (fields.size() != params.size()) {
+            throw new ProtocolException(ErrorCode.MALFORMED_MESSAGE, command + " needs "
+                    + command.fieldCount() + " fields, got " + (3 + fields.size()));
+        }
+        for (int i = 0; i < params.size(); i++) {
+            checkField(params.get(i), fields.get(i));
+        }
+        checkDateOrder(command, fields);
+    }
+
+    /** One field against its rule. */
+    private static void checkField(Command.Param p, String value) throws ProtocolException {
+        if (value == null || value.isEmpty()) {
+            if (!p.required()) return; // empty optional field, e.g. description
+            throw new ProtocolException(ErrorCode.MISSING_REQUIRED_FIELD, p.name() + " is required");
+        }
+        switch (p.type()) {
+            case USERNAME -> username(value);
+            case ID -> id(value);
+            case INT -> integer(value, p.min(), p.max());
+            case DATE -> date(value);
+            case ENUM -> enumValue(value, p.allowed().toArray(String[]::new));
+            case SHA256 -> sha256Hex(value);
+            case B64_TEXT -> shortText(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
+            case B64_LONG_TEXT -> longText(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
+            case FILE_NAME -> fileName(Base64Url.decodeText(value));
+            case PASSWORD -> password(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
+            case B64_BYTES -> Base64Url.decodeBytes(value); // chunk size (602) is checked by the upload handler
+        }
+    }
+
+    /** Section 12: "startDate <= dueDate when both appear". Dates are already valid here. */
+    private static void checkDateOrder(Command command, List<String> fields) throws ProtocolException {
+        int start = indexOf(command, "startDate");
+        int due = indexOf(command, "dueDate");
+        if (start < 0 || due < 0) return;
+        if (LocalDate.parse(fields.get(start)).isAfter(LocalDate.parse(fields.get(due)))) {
+            throw invalid("startDate must not be after dueDate");
+        }
+    }
+
+    private static int indexOf(Command command, String name) {
+        for (int i = 0; i < command.params().size(); i++) {
+            if (command.params().get(i).name().equals(name)) return i;
+        }
+        return -1;
     }
 }

@@ -1,10 +1,8 @@
 package vn.hust.taskmanager.server;
 
-import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import vn.hust.taskmanager.common.Base64Url;
 import vn.hust.taskmanager.common.Command;
 import vn.hust.taskmanager.common.ErrorCode;
 import vn.hust.taskmanager.common.Message;
@@ -59,7 +57,7 @@ public class Dispatcher {
             checkState(command, session);
 
             // ---- 3. field count + field rules ----
-            checkFields(command, request);
+            Validators.checkRequest(command, request.fields());
 
             // ---- 4. business (handler) ----
             CommandHandler handler = handlers.get(command);
@@ -92,57 +90,5 @@ public class Dispatcher {
             }
             case ANY -> { /* PING */ }
         }
-    }
-
-    static void checkFields(Command command, Message request) throws ProtocolException {
-        List<Command.Param> params = command.params();
-        if (request.fields().size() != params.size()) {
-            throw new ProtocolException(ErrorCode.MALFORMED_MESSAGE, command + " needs "
-                    + command.fieldCount() + " fields, got " + (3 + request.fields().size()));
-        }
-        for (int i = 0; i < params.size(); i++) {
-            checkField(params.get(i), request.field(i));
-        }
-        checkDateOrder(command, request);
-    }
-
-    /** One field against its section 12 rule. Bad Base64URL -> 100, empty -> 101, rule broken -> 102. */
-    private static void checkField(Command.Param p, String value) throws ProtocolException {
-        if (value.isEmpty()) {
-            if (!p.required()) return; // empty optional field, e.g. description
-            throw new ProtocolException(ErrorCode.MISSING_REQUIRED_FIELD, p.name() + " is required");
-        }
-        switch (p.type()) {
-            case USERNAME -> Validators.username(value);
-            case ID -> Validators.id(value);
-            case INT -> Validators.integer(value, p.min(), p.max());
-            case DATE -> Validators.date(value);
-            case ENUM -> Validators.enumValue(value, p.allowed().toArray(String[]::new));
-            case SHA256 -> Validators.sha256Hex(value);
-            case B64_TEXT -> Validators.shortText(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
-            case B64_LONG_TEXT -> Validators.longText(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
-            case FILE_NAME -> Validators.fileName(Base64Url.decodeText(value));
-            case PASSWORD -> Validators.password(Base64Url.decodeText(value), (int) p.min(), (int) p.max());
-            case B64_BYTES -> Base64Url.decodeBytes(value); // size (602) is checked by the upload handler
-        }
-    }
-
-    /** Section 12: "startDate <= dueDate when both appear". */
-    private static void checkDateOrder(Command command, Message request) throws ProtocolException {
-        int start = indexOf(command, "startDate");
-        int due = indexOf(command, "dueDate");
-        if (start < 0 || due < 0) return;
-        LocalDate s = LocalDate.parse(request.field(start)); // already checked by checkField
-        LocalDate d = LocalDate.parse(request.field(due));
-        if (s.isAfter(d)) {
-            throw new ProtocolException(ErrorCode.INVALID_INPUT, "startDate must not be after dueDate");
-        }
-    }
-
-    private static int indexOf(Command command, String name) {
-        for (int i = 0; i < command.params().size(); i++) {
-            if (command.params().get(i).name().equals(name)) return i;
-        }
-        return -1;
     }
 }
