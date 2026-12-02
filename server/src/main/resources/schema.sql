@@ -1,9 +1,11 @@
 -- SQLite schema for the Task Management server.
 -- Derived from docs/DESIGN.md (sections 7, 12 and the responses of section 14).
--- STEP 06: read it with the user, check every column against DESIGN.md, then load it at start-up.
+-- Loaded by Database.init() at every start (CREATE ... IF NOT EXISTS, so existing data is kept).
+-- Database.init() removes '--' comments, then splits statements at ';' (never put ';' or '--' inside a string).
 -- Timestamps are Unix epoch milliseconds set by the server; dates are 'yyyy-MM-dd' text.
 
-PRAGMA foreign_keys = ON;
+-- Foreign keys are switched on per connection in Database.open() (a PRAGMA here would only
+-- affect the connection that runs this file).
 
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +53,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     due_date    TEXT    NOT NULL,
     status      TEXT    NOT NULL CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'COMPLETED')),
     assignee_id INTEGER REFERENCES users(id),        -- NULL = not assigned ('-' on the wire)
-    created_at  INTEGER NOT NULL
+    created_at  INTEGER NOT NULL,
+    CHECK (start_date <= due_date)                   -- 'yyyy-MM-dd' text sorts like the date
 );
 
 CREATE TABLE IF NOT EXISTS comments (
