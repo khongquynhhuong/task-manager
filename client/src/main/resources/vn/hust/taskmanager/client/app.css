@@ -182,3 +182,10 @@
     -fx-font-size: 80px;
     -fx-font-weight: bold;
 }
+
+/* ---------- tasks (STEP 11) ---------- */
+.badge.status-not-started { -fx-background-color: #eef1f7; -fx-text-fill: #4f5a70; }
+.badge.status-in-progress { -fx-background-color: #e4ecff; -fx-text-fill: #2a55c9; }
+.badge.status-completed { -fx-background-color: #ddf5e6; -fx-text-fill: #1f7a47; }
+.badge.overdue { -fx-background-color: #ffe3e3; -fx-text-fill: #b4232a; }
+.item-assignee { -fx-text-fill: #2a55c9; -fx-font-weight: bold; }

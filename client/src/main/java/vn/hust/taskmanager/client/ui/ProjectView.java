@@ -13,7 +13,8 @@ import vn.hust.taskmanager.common.Message;
 /**
  * One open project with 4 tabs: Tasks | Gantt | Members | Chat.
  * Each tab is its own class so the two team members edit different files:
- *   Members -> MembersTab (STEP 10, Hương)   Tasks -> STEP 11, Gantt -> STEP 12 (Ngọc)   Chat -> ChatTab (STEP 16, Hương)
+ *   Members -> MembersTab (STEP 10, Hương)   Tasks -> TasksTab (STEP 11, Ngọc)   Gantt -> STEP 12 (Ngọc)
+ *   Chat -> ChatTab (STEP 16, Hương)
  * Replace a placeholder(...) with the real tab class in its step.
  */
 public class ProjectView extends BorderPane {
@@ -21,6 +22,7 @@ public class ProjectView extends BorderPane {
     private final long projectId;
     private final String role;
     private final MembersTab members;
+    private final TasksTab tasks;
     private final ChatTab chat;
     private final Tab chatTab;
     private int unread = 0;
@@ -30,6 +32,7 @@ public class ProjectView extends BorderPane {
         this.projectId = projectId;
         this.role = role;
         this.members = new MembersTab(app, projectId, role);
+        this.tasks = new TasksTab(app, projectId, isOwner(), members::members); // assignee picked from members
         this.chat = new ChatTab(app, projectId);
 
         Button back = new Button("< My projects");
@@ -44,7 +47,7 @@ public class ProjectView extends BorderPane {
         setTop(header);
 
         TabPane tabs = new TabPane(
-                new Tab("Tasks", scroll(placeholder("Tasks - STEP 11 (UC-09, UC-10)"))),
+                new Tab("Tasks", scroll(tasks)),
                 new Tab("Gantt", scroll(placeholder("Gantt chart - STEP 12 (UC-11)"))),
                 new Tab("Members", scroll(members)),
                 chatTab = new Tab("Chat", scroll(chat)));
@@ -87,6 +90,7 @@ public class ProjectView extends BorderPane {
     /** Reload every tab (when the project opens and after a reconnect). */
     public void reload() {
         members.reload();
+        tasks.reload();
         chat.reload();
     }
 
@@ -94,13 +98,14 @@ public class ProjectView extends BorderPane {
     public void onEvent(Message evt) {
         switch (evt.head()) {
             case "MEMBER_JOINED" -> members.onMemberJoined(evt);
+            case "TASK_CREATED", "TASK_ASSIGNED" -> tasks.onEvent(evt);   // UC-09, UC-10 step 4
             case "CHAT_MESSAGE" -> {
                 if (chat.onChatMessage(evt) && !chatTab.isSelected()) {
                     unread++;
                     chatTab.setText("Chat (" + unread + ")");  // unread badge when chat is not open
                 }
             }
-            default -> { /* TASK_*, COMMENT_ADDED, CHAT_MESSAGE ... added by later steps */ }
+            default -> { /* TASK_STATUS_CHANGED, COMMENT_ADDED, FILE_ATTACHED: STEP 13, 14 */ }
         }
     }
 }
