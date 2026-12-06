@@ -32,13 +32,10 @@ import vn.hust.taskmanager.common.Validators;
 /**
  * Details of one task, shown inside the Tasks tab (STEP 13):
  *  - UC-12 View task details: title, dates, assignee (already known from GET_TASKS) +
- *    GET_COMMENTS and GET_ATTACHMENTS (two separate requests)
+ *    GET_TASK_DESCRIPTION, GET_COMMENTS and GET_ATTACHMENTS (three separate requests)
  *  - UC-13 Update task status: dropdown, enabled only for the assignee and the owner
  *  - UC-14 Add comment, kept live by EVT|COMMENT_ADDED
  * Attach file (UC-15) and Download (UC-16) are added to the attachment list by STEP 14 and 15.
- *
- * The protocol has no command that returns a task's description (GET_TASKS leaves it out and
- * UC-12 only loads comments and files), so the description is not shown here.
  */
 public class TaskDetailView extends VBox {
     static final DateTimeFormatter TIME =
@@ -62,6 +59,8 @@ public class TaskDetailView extends VBox {
     private final ComboBox<String> statusBox = new ComboBox<>();
     private final Label statusResult = new Label();
     private boolean updating = false;     // true while the dropdown is set by code, not by the user
+    private final Label description = new Label();
+    private final Button descriptionRetry = new Button("Retry");
 
     // ---- comments (UC-12, UC-14)
     private final TreeMap<Long, CommentLine> comments = new TreeMap<>();   // by commentId: same order everywhere
@@ -108,7 +107,13 @@ public class TaskDetailView extends VBox {
         info.setAlignment(Pos.CENTER_LEFT);
         HBox statusRow = new HBox(8, new Label("Status"), statusBox, statusResult);
         statusRow.setAlignment(Pos.CENTER_LEFT);
-        VBox infoCard = new VBox(10, info, statusRow);
+        description.setWrapText(true);
+        description.setMaxWidth(Double.MAX_VALUE);
+        descriptionRetry.setOnAction(e -> loadDescription());
+        descriptionRetry.managedProperty().bind(descriptionRetry.visibleProperty());
+        description.setMinHeight(Region.USE_PREF_SIZE);              // long text wraps over several lines
+        VBox descriptionRow = new VBox(6, description, descriptionRetry);   // a VBox lets the Label wrap
+        VBox infoCard = new VBox(10, info, descriptionRow, statusRow);
         infoCard.getStyleClass().add("card");
 
         getChildren().addAll(header, infoCard, commentsCard(), filesCard());
@@ -119,8 +124,9 @@ public class TaskDetailView extends VBox {
         return task.id();
     }
 
-    /** Both lists (when the task is opened, Retry, after a reconnect). */
+    /** Description and both lists (when the task is opened, after a reconnect). */
     public void reload() {
+        loadDescription();
         loadComments();
         loadAttachments();
     }
@@ -233,6 +239,29 @@ public class TaskDetailView extends VBox {
         VBox card = new VBox(10, header, commentList, statusRow, inputRow);
         card.getStyleClass().add("card");
         return card;
+    }
+
+    /** UC-12: RES|id|OK|b64 description (empty field = no description, A1). */
+    private void loadDescription() {
+        description.getStyleClass().setAll("label", "muted");
+        description.setText("Loading...");
+        descriptionRetry.setVisible(false);
+        app.call(Command.GET_TASK_DESCRIPTION, null, res -> {
+            try {
+                ResponseReader.fieldCount(res, 1);
+                String text = res.field(0).isEmpty() ? ""
+                        : Validators.longText(Base64Url.decodeText(res.field(0)), 0, 2000);
+                if (text.isEmpty()) {
+                    description.setText("No description");
+                } else {
+                    description.getStyleClass().setAll("label", "task-description");
+                    description.setText(text);
+                }
+            } catch (UnexpectedResponseException | ProtocolException e) {
+                description.setText("Unexpected server response");
+                descriptionRetry.setVisible(true);
+            }
+        }, fail -> onLoadFail(fail, description, descriptionRetry), Long.toString(task.id()));
     }
 
     private void loadComments() {

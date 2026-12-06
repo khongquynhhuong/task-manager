@@ -260,7 +260,7 @@ Chuẩn bị: 3 client: alice (owner), bob (được giao task 1), dave (member,
 
 | # | Thao tác | Log T1 / kết quả |
 |---|---|---|
-| 11.1 | bob: tab Tasks → nháy đúp task 1 (hoặc **Open task**, hoặc bấm thanh trong Gantt) | `<< GET_COMMENTS\|1` → `>> RES\|..\|OK\|0` và `<< GET_ATTACHMENTS\|1` → `>> RES\|..\|OK\|0` ("No comments yet", "No files") |
+| 11.1 | bob: tab Tasks → nháy đúp task 1 (hoặc **Open task**, hoặc bấm thanh trong Gantt) | 3 request: `<< GET_TASK_DESCRIPTION\|1` → `>> RES\|..\|OK\|<b64 mô tả>` (mô tả hiện dưới ngày, giữ xuống dòng; task không có mô tả → `OK\|` rỗng → "No description"), `<< GET_COMMENTS\|1` → `>> RES\|..\|OK\|0` và `<< GET_ATTACHMENTS\|1` → `>> RES\|..\|OK\|0` ("No comments yet", "No files") |
 | 11.2 | bob: Status → **In progress** | `<< UPDATE_TASK_STATUS\|1\|IN_PROGRESS` → `>> RES\|..\|OK\|1\|IN_PROGRESS`, `>> EVT\|TASK_STATUS_CHANGED\|1\|1\|IN_PROGRESS\|bob` cho alice, dave; thanh Gantt đổi sang xanh dương |
 | 11.3 | dave mở task 1 | ô Status **bị khoá** ("Only @bob or the owner can change the status") |
 | 11.4 | alice (owner) đổi task 1 → Completed, rồi mở lại → In progress | cả hai đều OK (owner đổi được mọi task; A1 mở lại task đã xong) |
@@ -278,14 +278,13 @@ Kiểm tra server qua console (đăng nhập dave):
 > UPDATE_TASK_STATUS|99|COMPLETED    -> ERROR|403
 > ADD_COMMENT|1|ICAg                 -> ERROR|101 (ICAg = 3 dấu cách)
 > GET_COMMENTS|1                     -> OK|n|<commentId>,<author>,<b64>,<timestamp>|...  (cũ nhất trước)
+> GET_TASK_DESCRIPTION|1             -> OK|<b64 mô tả>   (task không có mô tả -> OK| với trường rỗng)
+> GET_TASK_DESCRIPTION|99            -> ERROR|403
 ```
-
-Lưu ý: giao thức không có lệnh nào trả về **mô tả** task (GET_TASKS bỏ mô tả, UC-12 chỉ lấy bình luận và file),
-nên màn hình chi tiết không hiện mô tả.
 
 - [ ] Giải thích: trạng thái là chữ (`IN_PROGRESS`) không phải số → log dễ đọc; RES lặp lại trạng thái đã lưu để client luôn hiện đúng giá trị server giữ.
 - [ ] Giải thích: quyền đổi trạng thái kiểm tra **ở server** (303), ô bị khoá trên giao diện chỉ là phụ; thời gian bình luận do server đặt.
-- [ ] Giải thích: bình luận và file là 2 request riêng → mở task nhanh, mỗi danh sách tải lại độc lập.
+- [ ] Giải thích: mô tả, bình luận và file là 3 request riêng → mở task nhanh, mỗi phần tải lại độc lập; mô tả (tối đa 2000 ký tự) không nằm trong GET_TASKS để danh sách task nhỏ gọn, chỉ tải khi mở task.
 
 ---
 

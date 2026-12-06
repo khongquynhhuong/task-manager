@@ -53,6 +53,8 @@ public enum Command {
             username("username")),
     GET_TASKS(State.LOGGED_IN,
             id("projectId")),
+    GET_TASK_DESCRIPTION(State.LOGGED_IN,       // UC-12: loaded when a task is opened
+            id("taskId")),
     GET_COMMENTS(State.LOGGED_IN,
             id("taskId")),
     GET_ATTACHMENTS(State.LOGGED_IN,

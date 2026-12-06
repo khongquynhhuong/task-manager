@@ -170,6 +170,7 @@ public class TasksTab extends BorderPane {
 
     /** UC-12 E1 / UC-13 E3 / UC-14 E3: "This task no longer exists", reload tasks. */
     void taskGone() {
+        if (detail == null) return;      // several requests of the same task can fail with 403
         closeDetail();
         reload();
         app.showInfo("This task no longer exists");

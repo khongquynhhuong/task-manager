@@ -21,6 +21,7 @@ class CommandTest {
         assertEquals(8, Command.CREATE_TASK.fieldCount());
         assertEquals(5, Command.ASSIGN_TASK.fieldCount());
         assertEquals(4, Command.GET_TASKS.fieldCount());
+        assertEquals(4, Command.GET_TASK_DESCRIPTION.fieldCount());
         assertEquals(4, Command.GET_COMMENTS.fieldCount());
         assertEquals(4, Command.GET_ATTACHMENTS.fieldCount());
         assertEquals(5, Command.UPDATE_TASK_STATUS.fieldCount());

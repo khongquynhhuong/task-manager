@@ -184,11 +184,24 @@ class TaskDetailHandlerTest {
     }
 
     @Test
+    void descriptionIsLoadedWhenATaskIsOpened() {
+        String text = "Bước 1: thiết kế | bước 2: code\nDòng 2";
+        req(alice, "CREATE_TASK|1|" + b64("T3") + "|" + b64(text) + "|2026-12-01|2026-12-05");   // task 3
+        assertEquals("|" + b64(text), ok(req(dave, "GET_TASK_DESCRIPTION|3")));                  // any member
+        String empty = req(bob, "GET_TASK_DESCRIPTION|1");                                       // A1: none
+        assertTrue(empty.endsWith("|OK|"), empty);
+        assertEquals("", ok(empty).substring(1));
+    }
+
+    @Test
     void detailExceptionFlows() {
         assertCode(403, req(bob, "GET_COMMENTS|99"));                          // E1
         assertCode(403, req(bob, "GET_ATTACHMENTS|99"));
+        assertCode(403, req(bob, "GET_TASK_DESCRIPTION|99"));
         assertCode(301, req(carol, "GET_COMMENTS|1"));                         // E2
         assertCode(301, req(carol, "GET_ATTACHMENTS|1"));
+        assertCode(301, req(carol, "GET_TASK_DESCRIPTION|1"));
+        assertCode(101, req(bob, "GET_TASK_DESCRIPTION|"));
         assertCode(203, req(new TestSession(), "GET_COMMENTS|1"));
     }
 }
