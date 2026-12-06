@@ -9,6 +9,7 @@ import vn.hust.taskmanager.server.handlers.CallHandler;
 import vn.hust.taskmanager.server.handlers.ChatHandler;
 import vn.hust.taskmanager.server.handlers.MemberHandler;
 import vn.hust.taskmanager.server.handlers.ProjectHandler;
+import vn.hust.taskmanager.server.handlers.TaskHandler;
 import vn.hust.taskmanager.server.udp.UdpRelay;
 
 /**
@@ -47,6 +48,7 @@ public final class ServerMain {
         new AuthHandler(db, online).registerAll(dispatcher);        // UC-01, UC-02
         new ProjectHandler(db).registerAll(dispatcher);             // UC-04, UC-05
         new MemberHandler(db, online).registerAll(dispatcher);      // UC-06, UC-07, UC-08
+        new TaskHandler(db, online).registerAll(dispatcher);        // UC-09, UC-10, UC-11
         new ChatHandler(db, online).registerAll(dispatcher);        // UC-17
         CallManager calls = new CallManager(online, udpPort);
         new CallHandler(db, calls).registerAll(dispatcher);         // UC-18 signalling (TCP)

@@ -58,6 +58,20 @@ public final class Access {
         }
     }
 
+    /** A task's project and assignee (assigneeId 0 = not assigned). */
+    public record TaskRef(long taskId, long projectId, long assigneeId) {}
+
+    /** 403 if the task does not exist. Used before the membership check of task commands. */
+    public static TaskRef requireTask(Connection c, long taskId) throws SQLException, ProtocolException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT project_id, assignee_id FROM tasks WHERE id = ?")) {
+            ps.setLong(1, taskId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new ProtocolException(ErrorCode.TASK_NOT_FOUND, "task not found");
+                return new TaskRef(taskId, rs.getLong(1), rs.getLong(2)); // getLong of NULL = 0
+            }
+        }
+    }
+
     /** User id for a username, or 0 if there is no such user. */
     public static long userId(Connection c, String username) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM users WHERE username = ?")) {

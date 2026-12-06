@@ -1,7 +1,8 @@
-# Kịch bản test demo (bước 08–10, 16–20)
+# Kịch bản test demo (bước 08–11, 16–20)
 
-Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất.
-Các bước 11–15 (task, Gantt, file) là phần của Ngọc, **chưa có** trong bản này.
+Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất,
+tạo và giao task (mục 9).
+Các bước 12–15 (Gantt, chi tiết task, file) **chưa có** trong bản này.
 
 Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → câu cần giải thích được. Đánh dấu `[x]` khi chạy đúng.
 
@@ -201,6 +202,35 @@ T1: `[UDP] 127.0.0.1:xxxxx - << REGISTER|1|saitoken   -> DROPPED: unknown call o
 ```
 Mong đợi lần lượt: `OK`, `ERROR|101`, `ERROR|503`, `ERROR|407`, `OK`, `ERROR|203`.
 (`cGFzc3dvcmQxMjM` = Base64URL của `password123`.)
+
+---
+
+## 9. Tạo và giao task (UC-09, UC-10) — bước 11
+
+Chuẩn bị: alice (owner) và bob (member) cùng mở dự án "Đồ án mạng" → tab **Tasks**.
+
+| # | Thao tác | Log T1 |
+|---|---|---|
+| 9.1 | Mở tab Tasks (cả hai) | `<< GET_TASKS\|1` → `>> RES\|..\|OK\|0` → "No tasks yet" (alice thấy thêm form "New task") |
+| 9.2 | alice: "Thiết kế DB", bỏ trống mô tả, Start 01/12, Due 05/12 → **Create task** | `<< CREATE_TASK\|1\|<b64>\|\|2026-12-01\|2026-12-05 {title="Thiết kế DB", description=""}` → `>> RES\|..\|OK\|1` và `>> EVT\|TASK_CREATED\|1\|1\|<b64>\|2026-12-01\|2026-12-05\|NOT_STARTED\|-` cho **bob** |
+| 9.3 | bob: task tự hiện trong danh sách | không có request mới (event) |
+| 9.4 | alice: chọn task → ô "Choose a member" → bob → **Assign** | `<< ASSIGN_TASK\|1\|bob` → `>> RES\|..\|OK\|1`, `>> EVT\|TASK_ASSIGNED\|1\|1\|bob` cho bob; cả hai thấy `@bob` |
+| 9.5 | alice giao lại cho bob lần nữa | `OK\|1`, **không** có EVT (A3: không có gì thay đổi) |
+| 9.6 | alice tạo task ngày trong quá khứ (vd 01/01 → 05/01) | được nhận (A3), danh sách hiện nhãn đỏ **Overdue** |
+| 9.7 | Ô Due không chọn được ngày trước Start; tiêu đề toàn dấu cách | client chặn, **không gửi gì** |
+| 9.8 | bob: không thấy form tạo / giao task | — |
+
+Kiểm tra server chặn khi client bị bỏ qua (`./scripts/run-console.sh`, đăng nhập bob):
+```
+> CREATE_TASK|1|VA||2026-12-09|2026-12-01     -> ERROR|102 (start sau due)
+> CREATE_TASK|1|VA||2026-02-30|2026-03-01     -> ERROR|102 (ngày không tồn tại)
+> CREATE_TASK|1|VA||2026-12-01|2026-12-02     -> ERROR|302 (bob không phải owner)
+> ASSIGN_TASK|99|bob                           -> ERROR|403
+```
+(alice: `ASSIGN_TASK|1|nobody` → `401`, giao cho người không trong dự án → `304`.)
+
+- [ ] Giải thích: ngày đi dưới dạng `yyyy-MM-dd` (dễ đọc trong log, không lệch múi giờ); event chứa đủ dữ liệu để vẽ Gantt, client khác không phải hỏi lại.
+- [ ] Giải thích: người gửi nhận RES, **người khác** nhận EVT; event gửi sau khi commit DB.
 
 ---
 
