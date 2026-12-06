@@ -57,6 +57,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     private final Label userLabel = new Label();
     private final Button logoutButton = new Button("Log out");
     private CallWindow call;                 // the call in progress, or null (one at a time)
+    private int uploads = 0;                 // file uploads running (UC-15), JavaFX thread only
 
     private volatile Connection conn;
     private String host;
@@ -297,8 +298,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
      * answer is (E3: no response / connection lost -> the server cleans up when it notices).
      */
     private void logout() {
-        if (call != null) {
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "End the call and log out?",
+        if (call != null || uploads > 0) {
+            // UC-19 client check: "if a call or an upload is running, ask first"
+            String question = call != null && uploads > 0 ? "End the call, cancel the upload and log out?"
+                    : call != null ? "End the call and log out?" : "Cancel the upload and log out?";
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, question,
                     ButtonType.OK, ButtonType.CANCEL);
             confirm.setHeaderText(null);
             if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
@@ -342,6 +346,15 @@ public class ClientApp extends Application implements Heartbeat.Owner {
             return;
         }
         call = CallWindow.outgoing(this, projectId, callee);
+    }
+
+    /** TaskDetailView: an upload began / ended (for the log out question). JavaFX thread only. */
+    public void uploadStarted() {
+        uploads++;
+    }
+
+    public void uploadFinished() {
+        uploads = Math.max(0, uploads - 1);
     }
 
     public boolean inCall() {

@@ -1,8 +1,8 @@
-# Kịch bản test demo (bước 08–13, 16–20)
+# Kịch bản test demo (bước 08–14, 16–20)
 
 Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất,
 tạo và giao task (mục 9), biểu đồ Gantt (mục 10), chi tiết task / trạng thái / bình luận (mục 11).
-Các bước 14–15 (upload, download file) **chưa có** trong bản này.
+Bước 15 (download file) **chưa có** trong bản này.
 
 Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → câu cần giải thích được. Đánh dấu `[x]` khi chạy đúng.
 
@@ -286,6 +286,47 @@ nên màn hình chi tiết không hiện mô tả.
 - [ ] Giải thích: trạng thái là chữ (`IN_PROGRESS`) không phải số → log dễ đọc; RES lặp lại trạng thái đã lưu để client luôn hiện đúng giá trị server giữ.
 - [ ] Giải thích: quyền đổi trạng thái kiểm tra **ở server** (303), ô bị khoá trên giao diện chỉ là phụ; thời gian bình luận do server đặt.
 - [ ] Giải thích: bình luận và file là 2 request riêng → mở task nhanh, mỗi danh sách tải lại độc lập.
+
+---
+
+## 12. Đính kèm file (UC-15) — bước 14
+
+Chuẩn bị: alice, bob đều là member dự án, cả hai đang mở task 1. Chuẩn bị sẵn 1 file vài MB (ví dụ PDF ~2,5 MB
+→ 39 chunk), 1 file > 10 MB và 1 file rỗng (0 byte).
+
+| # | Thao tác | Log T1 / kết quả |
+|---|---|---|
+| 12.1 | bob: **Attach file** → chọn file ~2,5 MB (tên có dấu, có dấu cách) | `<< UPLOAD_START\|1\|<b64>\|2500000\|39 {fileName="..."}` → `>> RES\|..\|OK\|<uploadId>`; sau đó 39 dòng `<< UPLOAD_CHUNK\|<uploadId>\|i\|...` → `>> RES\|..\|OK\|i` lần lượt (gửi 1 chunk, đợi OK rồi mới gửi chunk sau) |
+| 12.2 | Trong lúc upload | thanh tiến trình chạy, chữ "Uploading ...: i/39 chunks"; nút Attach bị khoá |
+| 12.3 | Hết chunk | `<< UPLOAD_END\|<uploadId>\|<sha256 64 ký tự>` → `>> RES\|..\|OK\|<fileId>`; bob thấy "Uploaded ..." và file trong danh sách |
+| 12.4 | alice đang mở task 1 | `>> EVT\|FILE_ATTACHED\|1\|1\|<fileId>\|<b64>\|2500000\|bob` → file tự hiện, không có request mới |
+| 12.5 | Kiểm tra ổ đĩa server | `data/files/<fileId>.bin` (không dùng tên người dùng), thư mục `data/files/tmp` trống |
+| 12.6 | bob: upload lại, bấm **Cancel** giữa chừng | `<< UPLOAD_ABORT\|<uploadId>` → `>> RES\|..\|OK`, `[SOCK] upload .. discarded: aborted by the client`; "Upload cancelled" (A1) |
+| 12.7 | Upload lại **cùng tên** | được fileId mới, danh sách có 2 dòng cùng tên (A3) |
+| 12.8 | Chọn file > 10 MB / file rỗng | client báo "File is larger than 10 MB" / "The file is empty", **không gửi gì** (E1, E2) |
+| 12.9 | Trong lúc upload, chat bên tab Chat | tin nhắn vẫn gửi/nhận bình thường xen giữa các chunk (A4) |
+| 12.10 | Đang upload thì bấm **Log out** | hỏi "Cancel the upload and log out?" (UC-19); OK → server ghi `discarded: session ended`, `tmp` trống (E8) |
+| 12.11 | Đang upload thì tắt server (Ctrl+C T1) | client báo lỗi kết nối + nút **Retry upload**; bật lại server, chờ "Reconnected", bấm Retry → upload lại từ đầu |
+
+Kiểm tra server qua console (đăng nhập bob; `eC5iaW4` = "x.bin"):
+```
+> UPLOAD_START|1|eC5iaW4|10485761|161 -> ERROR|601 (lớn hơn 10 MB)
+> UPLOAD_START|1|eC5iaW4|70000|1      -> ERROR|102 (totalChunks phải = ceil(70000/65536) = 2)
+> UPLOAD_START|99|eC5iaW4|3|1         -> ERROR|403
+> UPLOAD_START|1|eC5iaW4|3|1          -> OK|<uploadId>
+> UPLOAD_CHUNK|<uploadId>|1|AQID      -> ERROR|602 (chỉ có chunk 0)
+> UPLOAD_CHUNK|<uploadId>|0|AQI       -> ERROR|602 (chunk cuối phải đúng 3 byte)
+> UPLOAD_END|<uploadId>|039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81 -> ERROR|604 (thiếu chunk, upload vẫn giữ)
+> UPLOAD_CHUNK|<uploadId>|0|AQID      -> OK|0
+> UPLOAD_END|<uploadId>|039058c6...cfb81 (đủ 64 ký tự như trên) -> OK|<fileId>
+(Thử lại với 1 upload mới nhưng gửi UPLOAD_END với mã SHA khác -> ERROR|603, upload bị xoá, lệnh sau -> 406)
+```
+Để im 60 s sau UPLOAD_START → server ghi `discarded: no chunk for 60 s`, lệnh sau trả `ERROR|406` (E5).
+
+- [ ] Giải thích: file đi trong chính kết nối TCP, chia 64 KB, Base64URL → mỗi dòng ~87 400 ký tự, dưới giới hạn 128 KB.
+- [ ] Giải thích: stop-and-wait (đợi OK từng chunk) + SHA-256 ở cuối → không cần giao thức riêng mà vẫn đảm bảo file đúng.
+- [ ] Giải thích: server lưu `<fileId>.bin`, không bao giờ dùng tên người dùng gửi lên → không thể ghi ra ngoài thư mục (`../../x`).
+- [ ] Giải thích: upload gắn với phiên; mất kết nối / logout / 60 s im lặng → xoá file tạm.
 
 ---
 

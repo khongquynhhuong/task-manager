@@ -1,0 +1,143 @@
+package vn.hust.taskmanager.server.handlers;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.List;
+import vn.hust.taskmanager.common.Base64Url;
+import vn.hust.taskmanager.common.Command;
+import vn.hust.taskmanager.common.ErrorCode;
+import vn.hust.taskmanager.common.Message;
+import vn.hust.taskmanager.common.MessageCodec;
+import vn.hust.taskmanager.common.Protocol;
+import vn.hust.taskmanager.common.ProtocolException;
+import vn.hust.taskmanager.server.Dispatcher;
+import vn.hust.taskmanager.server.OnlineRegistry;
+import vn.hust.taskmanager.server.Session;
+import vn.hust.taskmanager.server.db.Database;
+import vn.hust.taskmanager.server.files.FileStore;
+
+/**
+ * UC-15 Attach file (STEP 14): UPLOAD_START, UPLOAD_CHUNK, UPLOAD_END, UPLOAD_ABORT.
+ *
+ * Files travel as Base64URL chunks of 64 KB raw inside normal REQ lines (about 87,400 characters,
+ * under the 128 KB line limit), one chunk per request, stop-and-wait. Events and other requests
+ * can arrive between two chunks because every response is matched by requestId (A4).
+ * The Dispatcher has already checked the field rules (Base64URL, fileSize &gt;= 1, SHA-256 format...);
+ * the transfer rules (601, 602, 603, 604, 406) are checked here and in FileStore.
+ */
+public final class FileHandler {
+    private final Database db;
+    private final OnlineRegistry online;
+    private final FileStore files;
+
+    public FileHandler(Database db, OnlineRegistry online, FileStore files) {
+        this.db = db;
+        this.online = online;
+        this.files = files;
+        online.addLogoutListener(files::discardAll);   // E8: connection lost / logout -> uploads deleted
+    }
+
+    public void registerAll(Dispatcher dispatcher) {
+        dispatcher.register(Command.UPLOAD_START, this::start);
+        dispatcher.register(Command.UPLOAD_CHUNK, this::chunk);
+        dispatcher.register(Command.UPLOAD_END, this::end);
+        dispatcher.register(Command.UPLOAD_ABORT, this::abort);
+    }
+
+    /** ceil(fileSize / 65,536) */
+    static long chunksFor(long fileSize) {
+        return (fileSize + Protocol.CHUNK_SIZE - 1) / Protocol.CHUNK_SIZE;
+    }
+
+    /** REQ|id|UPLOAD_START|taskId|b64 fileName|fileSize|totalChunks -> RES|id|OK|uploadId */
+    List<String> start(Session session, Message request) throws ProtocolException {
+        long taskId = Long.parseLong(request.field(0));
+        String fileName = Base64Url.decodeText(request.field(1));
+        long fileSize = Long.parseLong(request.field(2));
+        long totalChunks = Long.parseLong(request.field(3));
+
+        if (fileSize > Protocol.MAX_FILE_SIZE) {
+            throw new ProtocolException(ErrorCode.FILE_TOO_LARGE, "file larger than 10 MB");      // E1
+        }
+        if (totalChunks != chunksFor(fileSize)) {
+            throw new ProtocolException(ErrorCode.INVALID_INPUT,
+                    "totalChunks must be " + chunksFor(fileSize) + " for " + fileSize + " bytes"); // E2
+        }
+        long projectId = db.inTransaction(c ->
+                Access.requireTaskMember(c, taskId, session.userId()).projectId());              // E3 403 / 301
+        FileStore.Upload u = files.start(session, taskId, projectId, fileName, fileSize, (int) totalChunks);
+        return List.of(Long.toString(u.id));
+    }
+
+    /** REQ|id|UPLOAD_CHUNK|uploadId|chunkIndex|b64 data -> RES|id|OK|chunkIndex */
+    List<String> chunk(Session session, Message request) throws ProtocolException {
+        FileStore.Upload u = files.get(session, Long.parseLong(request.field(0)));                // E5 406
+        long index = Long.parseLong(request.field(1));
+        files.writeChunk(u, index, Base64Url.decodeBytes(request.field(2)));                      // E4 602
+        return List.of(Long.toString(index));
+    }
+
+    /**
+     * REQ|id|UPLOAD_END|uploadId|sha256Hex -> RES|id|OK|fileId
+     * + EVT|FILE_ATTACHED|projectId|taskId|fileId|b64 fileName|fileSize|uploaderUsername to the other members.
+     */
+    List<String> end(Session session, Message request) throws ProtocolException {
+        FileStore.Upload u = files.get(session, Long.parseLong(request.field(0)));                // 406
+        String clientSha = request.field(1);
+
+        int missing = files.missingChunks(u);
+        if (missing > 0) {                                                                        // E6: stays open
+            throw new ProtocolException(ErrorCode.UPLOAD_INCOMPLETE, missing + " chunk(s) missing");
+        }
+        if (!files.sha256(u).equals(clientSha)) {                                                 // E7
+            files.discard(u, "SHA-256 mismatch");
+            throw new ProtocolException(ErrorCode.CHECKSUM_MISMATCH, "SHA-256 of the received file differs");
+        }
+
+        long fileId;
+        try {
+            fileId = db.inTransaction(c -> {
+                Access.requireTaskMember(c, u.taskId, session.userId());
+                long id;
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO attachments"
+                                + " (task_id, uploader_id, file_name, file_size, sha256_hex, created_at)"
+                                + " VALUES (?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+                    ps.setLong(1, u.taskId);
+                    ps.setLong(2, session.userId());
+                    ps.setString(3, u.fileName);
+                    ps.setLong(4, u.fileSize);
+                    ps.setString(5, clientSha);
+                    ps.setLong(6, System.currentTimeMillis());
+                    ps.executeUpdate();
+                    try (ResultSet keys = ps.getGeneratedKeys()) {
+                        keys.next();
+                        id = keys.getLong(1);
+                    }
+                }
+                try {
+                    files.finish(u, id);        // inside the transaction: a failed move rolls the row back
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                return id;
+            });
+        } catch (ProtocolException | RuntimeException e) {
+            files.discard(u, "could not be stored: " + e.getMessage());                          // E9
+            throw e;
+        }
+
+        online.sendToProjectMembers(u.projectId, session.userId(), MessageCodec.event("FILE_ATTACHED",
+                Long.toString(u.projectId), Long.toString(u.taskId), Long.toString(fileId),
+                Base64Url.encodeText(u.fileName), Long.toString(u.fileSize), session.username()));
+        return List.of(Long.toString(fileId));
+    }
+
+    /** REQ|id|UPLOAD_ABORT|uploadId -> RES|id|OK (A1: the user cancelled; temp file deleted). */
+    List<String> abort(Session session, Message request) throws ProtocolException {
+        files.discard(files.get(session, Long.parseLong(request.field(0))), "aborted by the client");
+        return List.of();
+    }
+}

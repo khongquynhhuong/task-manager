@@ -4,10 +4,12 @@ import java.nio.file.Path;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.db.Database;
+import vn.hust.taskmanager.server.files.FileStore;
 import vn.hust.taskmanager.server.handlers.AuthHandler;
 import vn.hust.taskmanager.server.handlers.CallHandler;
 import vn.hust.taskmanager.server.handlers.ChatHandler;
 import vn.hust.taskmanager.server.handlers.CommentHandler;
+import vn.hust.taskmanager.server.handlers.FileHandler;
 import vn.hust.taskmanager.server.handlers.MemberHandler;
 import vn.hust.taskmanager.server.handlers.ProjectHandler;
 import vn.hust.taskmanager.server.handlers.TaskHandler;
@@ -51,6 +53,9 @@ public final class ServerMain {
         new MemberHandler(db, online).registerAll(dispatcher);      // UC-06, UC-07, UC-08
         new TaskHandler(db, online).registerAll(dispatcher);        // UC-09, UC-10, UC-11, UC-13
         new CommentHandler(db, online).registerAll(dispatcher);     // UC-12, UC-14
+        FileStore files = new FileStore(dataDir.resolve("files")).init(); // data/files/<fileId>.bin
+        files.startTimer();                                          // UC-15 E5: 60 s idle uploads discarded
+        new FileHandler(db, online, files).registerAll(dispatcher); // UC-15
         new ChatHandler(db, online).registerAll(dispatcher);        // UC-17
         CallManager calls = new CallManager(online, udpPort);
         new CallHandler(db, calls).registerAll(dispatcher);         // UC-18 signalling (TCP)
