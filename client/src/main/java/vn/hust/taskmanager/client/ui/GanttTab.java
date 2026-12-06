@@ -64,6 +64,7 @@ public class GanttTab extends VBox {
     private final ScrollPane chartScroll = new ScrollPane(chart);
     private final VBox empty = new VBox(10);
     private double lastWidth = -1;
+    private java.util.function.Consumer<TaskItem> onOpenTask = t -> { };
 
     /** onCreateTask: switches to the Tasks tab (A1: "owner also sees Create task"). */
     public GanttTab(ClientApp app, long projectId, boolean owner, TasksTab tasksTab, Runnable onCreateTask) {
@@ -140,6 +141,11 @@ public class GanttTab extends VBox {
         HBox item = new HBox(5, l, new Label("Today"));
         item.setAlignment(Pos.CENTER_LEFT);
         return item;
+    }
+
+    /** Clicking a bar opens that task's details (STEP 13). */
+    public void setOnOpenTask(java.util.function.Consumer<TaskItem> handler) {
+        this.onOpenTask = handler;
     }
 
     // ---------------------------------------------------------------- GET_TASKS
@@ -300,6 +306,7 @@ public class GanttTab extends VBox {
                     + (t.assignee() == null ? "Not assigned" : "Assigned to " + t.assignee()));
             tip.setShowDelay(Duration.millis(200));
             Tooltip.install(bar, tip);
+            bar.setOnMouseClicked(e -> onOpenTask.accept(t));
         }
     }
 

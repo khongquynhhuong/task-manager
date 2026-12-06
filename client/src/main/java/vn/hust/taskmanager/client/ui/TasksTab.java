@@ -3,7 +3,9 @@ package vn.hust.taskmanager.client.ui;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -38,7 +40,11 @@ import vn.hust.taskmanager.common.Validators;
  * UC-10 Assign task. Create / assign are shown to the owner only (the server still checks: 302).
  *
  * The list of tasks is kept in one ObservableList, updated by the responses and by the
- * TASK_CREATED / TASK_ASSIGNED events, so the Gantt chart (STEP 12) can draw from the same list.
+ * TASK_CREATED / TASK_ASSIGNED / TASK_STATUS_CHANGED events, so the Gantt chart (STEP 12) can
+ * draw from the same list.
+ *
+ * STEP 13: opening a task (double click, Open, or a bar in the Gantt chart) shows its
+ * TaskDetailView in place of the list; "&lt; All tasks" comes back.
  */
 public class TasksTab extends BorderPane {
     static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -53,6 +59,9 @@ public class TasksTab extends BorderPane {
             tasks.sorted(Comparator.comparing(TaskItem::start).thenComparingLong(TaskItem::id))); // like the server
     private final Label status = new Label();
     private final Button retry = new Button("Retry");
+    private final VBox listContent;
+    private TaskDetailView detail;                                    // the open task, or null
+    private final Map<Long, Integer> newComments = new HashMap<>();   // COMMENT_ADDED for tasks not open
 
     // UC-09 form (owner)
     private final TextField title = new TextField();
@@ -89,7 +98,15 @@ public class TasksTab extends BorderPane {
         retry.managedProperty().bind(retry.visibleProperty());
         retry.setOnAction(e -> reload());
         status.getStyleClass().add("muted");
-        HBox statusRow = new HBox(8, retry, status);
+        list.setOnMouseClicked(e -> {                                 // UC-12 step 1: open a task
+            TaskItem t = list.getSelectionModel().getSelectedItem();
+            if (e.getClickCount() == 2 && t != null) openTask(t.id());
+        });
+        Button open = new Button("Open task");
+        open.getStyleClass().add("primary");
+        open.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        open.setOnAction(e -> openTask(list.getSelectionModel().getSelectedItem().id()));
+        HBox statusRow = new HBox(8, open, retry, status);
         statusRow.setAlignment(Pos.CENTER_LEFT);
         VBox listCard = new VBox(10, header, list, statusRow);
         listCard.getStyleClass().add("card");
@@ -102,6 +119,7 @@ public class TasksTab extends BorderPane {
             note.getStyleClass().add("muted");
             content.getChildren().add(note);
         }
+        listContent = content;
         setCenter(content);
     }
 
@@ -119,13 +137,48 @@ public class TasksTab extends BorderPane {
 
     /** Adds the task, or replaces the one with the same id (an event may repeat what a reload brought). */
     void put(TaskItem t) {
+        if (detail != null && detail.taskId() == t.id()) detail.show(t);   // the open task too
         for (int i = 0; i < tasks.size(); i++) {
             if (tasks.get(i).id() == t.id()) {
                 tasks.set(i, t);
+                updateStatus();
                 return;
             }
         }
         tasks.add(t);
+        updateStatus();
+    }
+
+    // ---------------------------------------------------------------- task details (STEP 13)
+
+    /** Shows the task's details in place of the list (title, dates, status, assignee already known). */
+    public void openTask(long taskId) {
+        TaskItem t = find(taskId);
+        if (t == null) return;
+        newComments.remove(taskId);
+        list.refresh();
+        detail = new TaskDetailView(app, this, t, owner);
+        setCenter(detail);
+        detail.reload();                                              // GET_COMMENTS + GET_ATTACHMENTS
+    }
+
+    /** "&lt; All tasks". */
+    void closeDetail() {
+        detail = null;
+        setCenter(listContent);
+    }
+
+    /** UC-12 E1 / UC-13 E3 / UC-14 E3: "This task no longer exists", reload tasks. */
+    void taskGone() {
+        closeDetail();
+        reload();
+        app.showInfo("This task no longer exists");
+    }
+
+    /** When the project opens and after a reconnect: the list and the open task. */
+    public void reloadAll() {
+        reload();
+        if (detail != null) detail.reload();
     }
 
     // ---------------------------------------------------------------- GET_TASKS
@@ -181,7 +234,28 @@ public class TasksTab extends BorderPane {
                     TaskItem t = find(Long.parseLong(evt.field(1)));
                     if (t != null) put(t.withAssignee(TaskItem.assigneeOf(evt.field(2))));
                 }
-                default -> { /* TASK_STATUS_CHANGED: STEP 13 */ }
+                // EVT|TASK_STATUS_CHANGED|projectId|taskId|status|byUsername (UC-13 step 5)
+                case "TASK_STATUS_CHANGED" -> {
+                    long id = Long.parseLong(evt.field(1));
+                    String newStatus = ResponseReader.oneOf(evt.field(2), TaskItem.STATUSES.toArray(String[]::new));
+                    Validators.username(evt.field(3));
+                    TaskItem t = find(id);
+                    if (t != null) put(t.withStatus(newStatus));        // list, Gantt colour, open task
+                    if (detail != null && detail.taskId() == id) {
+                        detail.showStatusInfo("@" + evt.field(3) + " set it to " + TaskItem.statusLabel(newStatus));
+                    }
+                }
+                // EVT|COMMENT_ADDED|projectId|taskId|commentId|author|b64 content|timestamp (UC-14 step 5)
+                case "COMMENT_ADDED" -> {
+                    long id = Long.parseLong(evt.field(1));
+                    if (detail != null && detail.taskId() == id) {
+                        detail.onCommentAdded(evt);                        // viewing the task: append it
+                    } else if (find(id) != null) {
+                        newComments.merge(id, 1, Integer::sum);           // others: comment counter
+                        list.refresh();
+                    }
+                }
+                default -> { /* FILE_ATTACHED: STEP 14 */ }
             }
             updateStatus();
         } catch (RuntimeException | ProtocolException | ResponseReader.UnexpectedResponseException e) {
@@ -399,6 +473,12 @@ public class TasksTab extends BorderPane {
                 Label late = new Label("Overdue");
                 late.getStyleClass().addAll("badge", "overdue");
                 top.getChildren().add(late);
+            }
+            Integer unseen = newComments.get(t.id());
+            if (unseen != null) {                                        // UC-14 step 5: comment counter
+                Label c = new Label(unseen + " new comment" + (unseen > 1 ? "s" : ""));
+                c.getStyleClass().addAll("badge", "new-comments");
+                top.getChildren().add(c);
             }
             Region gap = new Region();
             HBox.setHgrow(gap, Priority.ALWAYS);

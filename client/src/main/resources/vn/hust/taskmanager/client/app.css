@@ -207,3 +207,6 @@
 .gantt-bar.overdue { -fx-background-color: #e5484d; }
 .gantt-bar-label { -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; }
 .gantt-bar-label-outside { -fx-text-fill: #4f5a70; -fx-font-size: 11px; }
+
+/* ---------- task details (STEP 13) ---------- */
+.badge.new-comments { -fx-background-color: #fff1d6; -fx-text-fill: #9a6400; }

@@ -1,8 +1,8 @@
-# Kịch bản test demo (bước 08–12, 16–20)
+# Kịch bản test demo (bước 08–13, 16–20)
 
 Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất,
-tạo và giao task (mục 9), biểu đồ Gantt (mục 10).
-Các bước 13–15 (chi tiết task, file) **chưa có** trong bản này.
+tạo và giao task (mục 9), biểu đồ Gantt (mục 10), chi tiết task / trạng thái / bình luận (mục 11).
+Các bước 14–15 (upload, download file) **chưa có** trong bản này.
 
 Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → câu cần giải thích được. Đánh dấu `[x]` khi chạy đúng.
 
@@ -250,6 +250,42 @@ Chuẩn bị: làm xong mục 9 (có vài task, một task đã giao cho bob, m�
 
 - [ ] Giải thích: server chỉ gửi **dữ liệu** (ngày, trạng thái, người được giao); trục thời gian, vẽ thanh, tính tiến độ là việc của client → giao thức nhỏ gọn.
 - [ ] Giải thích: GET_TASKS không gửi mô tả (có thể dài); Gantt giữ cập nhật nhờ event, không hỏi lại server.
+
+---
+
+## 11. Chi tiết task, trạng thái, bình luận (UC-12, UC-13, UC-14) — bước 13
+
+Chuẩn bị: 3 client: alice (owner), bob (được giao task 1), dave (member, **không** được giao). Có thể chạy thêm
+`scripts/run-client.sh --no-build` lần thứ ba cho dave (mời và Accept như mục 4).
+
+| # | Thao tác | Log T1 / kết quả |
+|---|---|---|
+| 11.1 | bob: tab Tasks → nháy đúp task 1 (hoặc **Open task**, hoặc bấm thanh trong Gantt) | `<< GET_COMMENTS\|1` → `>> RES\|..\|OK\|0` và `<< GET_ATTACHMENTS\|1` → `>> RES\|..\|OK\|0` ("No comments yet", "No files") |
+| 11.2 | bob: Status → **In progress** | `<< UPDATE_TASK_STATUS\|1\|IN_PROGRESS` → `>> RES\|..\|OK\|1\|IN_PROGRESS`, `>> EVT\|TASK_STATUS_CHANGED\|1\|1\|IN_PROGRESS\|bob` cho alice, dave; thanh Gantt đổi sang xanh dương |
+| 11.3 | dave mở task 1 | ô Status **bị khoá** ("Only @bob or the owner can change the status") |
+| 11.4 | alice (owner) đổi task 1 → Completed, rồi mở lại → In progress | cả hai đều OK (owner đổi được mọi task; A1 mở lại task đã xong) |
+| 11.5 | alice chọn lại đúng trạng thái đang có | không gửi gì (client); qua console: `OK`, **không** có EVT (A2) |
+| 11.6 | bob gõ bình luận có dấu `\|`, xuống dòng, tiếng Việt → Send (hoặc Ctrl+Enter) | `<< ADD_COMMENT\|1\|<b64> {content="..."}` → `>> RES\|..\|OK\|<commentId>\|<timestamp>`, `>> EVT\|COMMENT_ADDED\|1\|1\|<id>\|bob\|<b64>\|<timestamp>` cho người khác |
+| 11.7 | dave đang mở task 1 | bình luận tự hiện, không có request mới |
+| 11.8 | alice đang ở danh sách task | task 1 hiện nhãn **"1 new comment"**; mở task thì nhãn mất |
+| 11.9 | Ô bình luận trống / toàn dấu cách | nút Send bị khoá |
+| 11.10 | Đang gõ thì tắt server (Ctrl+C T1) rồi Send | bình luận đỏ "not sent - click to retry"; bật lại server, chờ "Reconnected", bấm vào để gửi lại (E5) |
+
+Kiểm tra server qua console (đăng nhập dave):
+```
+> UPDATE_TASK_STATUS|1|COMPLETED     -> ERROR|303 (dave không phải người được giao, không phải owner)
+> UPDATE_TASK_STATUS|1|DONE          -> ERROR|102
+> UPDATE_TASK_STATUS|99|COMPLETED    -> ERROR|403
+> ADD_COMMENT|1|ICAg                 -> ERROR|101 (ICAg = 3 dấu cách)
+> GET_COMMENTS|1                     -> OK|n|<commentId>,<author>,<b64>,<timestamp>|...  (cũ nhất trước)
+```
+
+Lưu ý: giao thức không có lệnh nào trả về **mô tả** task (GET_TASKS bỏ mô tả, UC-12 chỉ lấy bình luận và file),
+nên màn hình chi tiết không hiện mô tả.
+
+- [ ] Giải thích: trạng thái là chữ (`IN_PROGRESS`) không phải số → log dễ đọc; RES lặp lại trạng thái đã lưu để client luôn hiện đúng giá trị server giữ.
+- [ ] Giải thích: quyền đổi trạng thái kiểm tra **ở server** (303), ô bị khoá trên giao diện chỉ là phụ; thời gian bình luận do server đặt.
+- [ ] Giải thích: bình luận và file là 2 request riêng → mở task nhanh, mỗi danh sách tải lại độc lập.
 
 ---
 
