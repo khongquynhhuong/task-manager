@@ -6,16 +6,14 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.StackPane;
 import vn.hust.taskmanager.client.ClientApp;
 import vn.hust.taskmanager.common.Message;
 
 /**
  * One open project with 4 tabs: Tasks | Gantt | Members | Chat.
  * Each tab is its own class so the two team members edit different files:
- *   Members -> MembersTab (STEP 10, Hương)   Tasks -> TasksTab (STEP 11, Ngọc)   Gantt -> STEP 12 (Ngọc)
+ *   Members -> MembersTab (STEP 10, Hương)   Tasks -> TasksTab (STEP 11, Ngọc)   Gantt -> GanttTab (STEP 12, Ngọc)
  *   Chat -> ChatTab (STEP 16, Hương)
- * Replace a placeholder(...) with the real tab class in its step.
  */
 public class ProjectView extends BorderPane {
     private final ClientApp app;
@@ -23,6 +21,7 @@ public class ProjectView extends BorderPane {
     private final String role;
     private final MembersTab members;
     private final TasksTab tasks;
+    private final GanttTab gantt;
     private final ChatTab chat;
     private final Tab chatTab;
     private int unread = 0;
@@ -34,6 +33,10 @@ public class ProjectView extends BorderPane {
         this.members = new MembersTab(app, projectId, role);
         this.tasks = new TasksTab(app, projectId, isOwner(), members::members); // assignee picked from members
         this.chat = new ChatTab(app, projectId);
+        Tab tasksTab = new Tab("Tasks", scroll(tasks));
+        TabPane tabs = new TabPane();
+        // A1: the owner's "Create task" button in an empty Gantt chart opens the Tasks tab
+        this.gantt = new GanttTab(app, projectId, isOwner(), tasks, () -> tabs.getSelectionModel().select(tasksTab));
 
         Button back = new Button("< My projects");
         back.setOnAction(e -> app.showProjects());
@@ -46,11 +49,15 @@ public class ProjectView extends BorderPane {
         header.getStyleClass().add("project-header");
         setTop(header);
 
-        TabPane tabs = new TabPane(
-                new Tab("Tasks", scroll(tasks)),
-                new Tab("Gantt", scroll(placeholder("Gantt chart - STEP 12 (UC-11)"))),
+        Tab ganttTab = new Tab("Gantt", scroll(gantt));
+        tabs.getTabs().addAll(
+                tasksTab,
+                ganttTab,
                 new Tab("Members", scroll(members)),
                 chatTab = new Tab("Chat", scroll(chat)));
+        ganttTab.setOnSelectionChanged(e -> {                 // UC-11 step 1: opening the tab sends GET_TASKS
+            if (ganttTab.isSelected()) gantt.reload();
+        });
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         chatTab.setOnSelectionChanged(e -> {                  // UC-17 step 4: badge cleared when opened
             if (chatTab.isSelected()) {
@@ -73,12 +80,6 @@ public class ProjectView extends BorderPane {
         return sp;
     }
 
-    private static StackPane placeholder(String text) {
-        Label l = new Label(text);
-        l.getStyleClass().add("muted");
-        return new StackPane(l);
-    }
-
     public long projectId() {
         return projectId;
     }
@@ -98,7 +99,8 @@ public class ProjectView extends BorderPane {
     public void onEvent(Message evt) {
         switch (evt.head()) {
             case "MEMBER_JOINED" -> members.onMemberJoined(evt);
-            case "TASK_CREATED", "TASK_ASSIGNED" -> tasks.onEvent(evt);   // UC-09, UC-10 step 4
+            // UC-09, UC-10 step 4; the Gantt chart redraws from the same task list (UC-11 step 4)
+            case "TASK_CREATED", "TASK_ASSIGNED" -> tasks.onEvent(evt);
             case "CHAT_MESSAGE" -> {
                 if (chat.onChatMessage(evt) && !chatTab.isSelected()) {
                     unread++;

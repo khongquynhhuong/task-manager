@@ -189,3 +189,21 @@
 .badge.status-completed { -fx-background-color: #ddf5e6; -fx-text-fill: #1f7a47; }
 .badge.overdue { -fx-background-color: #ffe3e3; -fx-text-fill: #b4232a; }
 .item-assignee { -fx-text-fill: #2a55c9; -fx-font-weight: bold; }
+
+/* ---------- Gantt chart (STEP 12) ---------- */
+.gantt-scroll, .gantt-scroll > .viewport { -fx-background-color: white; }
+.gantt-chart { -fx-background-color: white; }
+.gantt-row-alt { -fx-fill: #f7f9fc; }
+.gantt-weekend { -fx-fill: #f1f3f8; }
+.gantt-grid { -fx-stroke: #eceff5; }
+.gantt-axis-line { -fx-stroke: #d5dbe7; }
+.gantt-month { -fx-font-weight: bold; -fx-text-fill: #1d2433; -fx-font-size: 12px; }
+.gantt-day { -fx-text-fill: #6b7486; -fx-font-size: 11px; }
+.gantt-today { -fx-stroke: #e5484d; -fx-stroke-width: 2; -fx-stroke-dash-array: 4 3; }
+.gantt-bar { -fx-background-radius: 6; -fx-cursor: hand; }
+.gantt-bar.status-not-started { -fx-background-color: #b8c0d0; }
+.gantt-bar.status-in-progress { -fx-background-color: #3b6ef5; }
+.gantt-bar.status-completed { -fx-background-color: #2f9e5f; }
+.gantt-bar.overdue { -fx-background-color: #e5484d; }
+.gantt-bar-label { -fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; }
+.gantt-bar-label-outside { -fx-text-fill: #4f5a70; -fx-font-size: 11px; }

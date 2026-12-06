@@ -1,8 +1,8 @@
-# Kịch bản test demo (bước 08–11, 16–20)
+# Kịch bản test demo (bước 08–12, 16–20)
 
 Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất,
-tạo và giao task (mục 9).
-Các bước 12–15 (Gantt, chi tiết task, file) **chưa có** trong bản này.
+tạo và giao task (mục 9), biểu đồ Gantt (mục 10).
+Các bước 13–15 (chi tiết task, file) **chưa có** trong bản này.
 
 Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → câu cần giải thích được. Đánh dấu `[x]` khi chạy đúng.
 
@@ -231,6 +231,25 @@ Kiểm tra server chặn khi client bị bỏ qua (`./scripts/run-console.sh`, �
 
 - [ ] Giải thích: ngày đi dưới dạng `yyyy-MM-dd` (dễ đọc trong log, không lệch múi giờ); event chứa đủ dữ liệu để vẽ Gantt, client khác không phải hỏi lại.
 - [ ] Giải thích: người gửi nhận RES, **người khác** nhận EVT; event gửi sau khi commit DB.
+
+---
+
+## 10. Biểu đồ Gantt (UC-11) — bước 12
+
+Chuẩn bị: làm xong mục 9 (có vài task, một task đã giao cho bob, một task quá hạn).
+
+| # | Thao tác | Log T1 / kết quả |
+|---|---|---|
+| 10.1 | bob mở tab **Gantt** | `<< GET_TASKS\|1` → `>> RES\|..\|OK\|n\|<taskId>,<b64>,<start>,<due>,<status>,<assignee>\|...` (mỗi lần mở tab gửi lại 1 lần) |
+| 10.2 | Quan sát | mỗi task 1 thanh từ ngày bắt đầu đến hạn (tính cả 2 đầu); màu theo trạng thái (xám / xanh dương / xanh lá), **đỏ** = quá hạn; tên người được giao ghi trên thanh; vạch đỏ đứt = hôm nay; thanh tiến độ "x/n completed" |
+| 10.3 | Để bob ở tab Gantt, alice tạo thêm task ở tab Tasks | bob nhận `EVT\|TASK_CREATED\|...`, thanh mới **tự hiện**, **không** có `GET_TASKS` mới |
+| 10.4 | alice giao task đó cho bob | `EVT\|TASK_ASSIGNED\|...` → chữ trên thanh đổi thành `@bob` |
+| 10.5 | Di chuột lên một thanh | tooltip: tên, ngày, số ngày, trạng thái, người được giao |
+| 10.6 | Thu nhỏ cửa sổ | cột ngày co lại, quá hẹp thì chỉ hiện số ngày thứ Hai và có thanh cuộn ngang |
+| 10.7 | Dự án chưa có task | "No tasks yet"; owner thấy nút **Create task** (chuyển sang tab Tasks) |
+
+- [ ] Giải thích: server chỉ gửi **dữ liệu** (ngày, trạng thái, người được giao); trục thời gian, vẽ thanh, tính tiến độ là việc của client → giao thức nhỏ gọn.
+- [ ] Giải thích: GET_TASKS không gửi mô tả (có thể dài); Gantt giữ cập nhật nhờ event, không hỏi lại server.
 
 ---
 
