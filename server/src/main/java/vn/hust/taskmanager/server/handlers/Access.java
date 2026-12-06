@@ -58,18 +58,27 @@ public final class Access {
         }
     }
 
-    /** A task's project and assignee (assigneeId 0 = not assigned). */
-    public record TaskRef(long taskId, long projectId, long assigneeId) {}
+    /** A task's project, assignee (assigneeId 0 = not assigned) and current status. */
+    public record TaskRef(long taskId, long projectId, long assigneeId, String status) {}
 
     /** 403 if the task does not exist. Used before the membership check of task commands. */
     public static TaskRef requireTask(Connection c, long taskId) throws SQLException, ProtocolException {
-        try (PreparedStatement ps = c.prepareStatement("SELECT project_id, assignee_id FROM tasks WHERE id = ?")) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT project_id, assignee_id, status FROM tasks WHERE id = ?")) {
             ps.setLong(1, taskId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) throw new ProtocolException(ErrorCode.TASK_NOT_FOUND, "task not found");
-                return new TaskRef(taskId, rs.getLong(1), rs.getLong(2)); // getLong of NULL = 0
+                return new TaskRef(taskId, rs.getLong(1), rs.getLong(2), rs.getString(3)); // getLong of NULL = 0
             }
         }
+    }
+
+    /** 403 if the task does not exist, then 402 / 301 like requireMember. For every command on one task. */
+    public static TaskRef requireTaskMember(Connection c, long taskId, long userId)
+            throws SQLException, ProtocolException {
+        TaskRef task = requireTask(c, taskId);
+        requireMember(c, task.projectId(), userId);
+        return task;
     }
 
     /** User id for a username, or 0 if there is no such user. */

@@ -18,7 +18,7 @@ import vn.hust.taskmanager.server.Session;
 import vn.hust.taskmanager.server.db.Database;
 
 /**
- * UC-09 CREATE_TASK, UC-10 ASSIGN_TASK and UC-11 GET_TASKS (STEP 11).
+ * UC-09 CREATE_TASK, UC-10 ASSIGN_TASK, UC-11 GET_TASKS (STEP 11) and UC-13 UPDATE_TASK_STATUS (STEP 13).
  *
  * The Dispatcher has already checked every field rule, including startDate &lt;= dueDate,
  * so only the business checks are left: task / project exists, member, owner, assignee is a member.
@@ -38,6 +38,7 @@ public final class TaskHandler {
         dispatcher.register(Command.CREATE_TASK, this::createTask);
         dispatcher.register(Command.ASSIGN_TASK, this::assignTask);
         dispatcher.register(Command.GET_TASKS, this::getTasks);
+        dispatcher.register(Command.UPDATE_TASK_STATUS, this::updateStatus);
     }
 
     // ---- UC-09 ----
@@ -121,6 +122,42 @@ public final class TaskHandler {
                     Long.toString(result.projectId()), Long.toString(taskId), username));
         }
         return List.of(Long.toString(taskId));
+    }
+
+    // ---- UC-13 ----
+
+    /**
+     * REQ|id|UPDATE_TASK_STATUS|taskId|status -> RES|id|OK|taskId|status (the stored value)
+     * + EVT|TASK_STATUS_CHANGED|projectId|taskId|status|byUsername to the other members (only if it changed).
+     */
+    List<String> updateStatus(Session session, Message request) throws ProtocolException {
+        long taskId = Long.parseLong(request.field(0));
+        String status = request.field(1);                                          // enum already checked (E2)
+
+        Access.TaskRef before = db.inTransaction(c -> {
+            Access.TaskRef task = Access.requireTask(c, taskId);                    // E3 403
+            String role = Access.requireMember(c, task.projectId(), session.userId()); // E4 301
+            // Rule 4: only the assignee or the owner. A3: no assignee -> only the owner.
+            boolean allowed = "OWNER".equals(role) || task.assigneeId() == session.userId();
+            if (!allowed) {
+                throw new ProtocolException(ErrorCode.NOT_ASSIGNEE_OR_OWNER,
+                        "only the assignee or the owner can change this task");    // E1
+            }
+            if (!status.equals(task.status())) {                                    // A1: any change allowed
+                try (PreparedStatement ps = c.prepareStatement("UPDATE tasks SET status = ? WHERE id = ?")) {
+                    ps.setString(1, status);
+                    ps.setLong(2, taskId);
+                    ps.executeUpdate();
+                }
+            }
+            return task;
+        });
+
+        if (!status.equals(before.status())) {                                      // A2: same status -> no event
+            online.sendToProjectMembers(before.projectId(), session.userId(), MessageCodec.event("TASK_STATUS_CHANGED",
+                    Long.toString(before.projectId()), Long.toString(taskId), status, session.username()));
+        }
+        return List.of(Long.toString(taskId), status);
     }
 
     // ---- UC-11 (also used by the task list, A3) ----

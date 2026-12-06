@@ -55,6 +55,10 @@ public class ProjectView extends BorderPane {
                 ganttTab,
                 new Tab("Members", scroll(members)),
                 chatTab = new Tab("Chat", scroll(chat)));
+        gantt.setOnOpenTask(t -> {                            // click a bar -> its details in the Tasks tab
+            tabs.getSelectionModel().select(tasksTab);
+            tasks.openTask(t.id());
+        });
         ganttTab.setOnSelectionChanged(e -> {                 // UC-11 step 1: opening the tab sends GET_TASKS
             if (ganttTab.isSelected()) gantt.reload();
         });
@@ -91,7 +95,7 @@ public class ProjectView extends BorderPane {
     /** Reload every tab (when the project opens and after a reconnect). */
     public void reload() {
         members.reload();
-        tasks.reload();
+        tasks.reloadAll();
         chat.reload();
     }
 
@@ -100,14 +104,14 @@ public class ProjectView extends BorderPane {
         switch (evt.head()) {
             case "MEMBER_JOINED" -> members.onMemberJoined(evt);
             // UC-09, UC-10 step 4; the Gantt chart redraws from the same task list (UC-11 step 4)
-            case "TASK_CREATED", "TASK_ASSIGNED" -> tasks.onEvent(evt);
+            case "TASK_CREATED", "TASK_ASSIGNED", "TASK_STATUS_CHANGED", "COMMENT_ADDED" -> tasks.onEvent(evt);
             case "CHAT_MESSAGE" -> {
                 if (chat.onChatMessage(evt) && !chatTab.isSelected()) {
                     unread++;
                     chatTab.setText("Chat (" + unread + ")");  // unread badge when chat is not open
                 }
             }
-            default -> { /* TASK_STATUS_CHANGED, COMMENT_ADDED, FILE_ATTACHED: STEP 13, 14 */ }
+            default -> { /* FILE_ATTACHED: STEP 14 */ }
         }
     }
 }
