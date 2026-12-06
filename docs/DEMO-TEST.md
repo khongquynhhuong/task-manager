@@ -1,8 +1,8 @@
-# Kịch bản test demo (bước 08–14, 16–20)
+# Kịch bản test demo (bước 08–20)
 
 Phạm vi: đăng ký, đăng nhập, heartbeat, dự án, thành viên, lời mời, chat, gọi video (TCP + UDP), đăng xuất,
-tạo và giao task (mục 9), biểu đồ Gantt (mục 10), chi tiết task / trạng thái / bình luận (mục 11).
-Bước 15 (download file) **chưa có** trong bản này.
+tạo và giao task (mục 9), biểu đồ Gantt (mục 10), chi tiết task / trạng thái / bình luận (mục 11),
+upload file (mục 12), download file (mục 13).
 
 Mỗi mục có: thao tác → dòng log cần thấy ở **T1 (server)** → câu cần giải thích được. Đánh dấu `[x]` khi chạy đúng.
 
@@ -327,6 +327,36 @@ Kiểm tra server qua console (đăng nhập bob; `eC5iaW4` = "x.bin"):
 - [ ] Giải thích: stop-and-wait (đợi OK từng chunk) + SHA-256 ở cuối → không cần giao thức riêng mà vẫn đảm bảo file đúng.
 - [ ] Giải thích: server lưu `<fileId>.bin`, không bao giờ dùng tên người dùng gửi lên → không thể ghi ra ngoài thư mục (`../../x`).
 - [ ] Giải thích: upload gắn với phiên; mất kết nối / logout / 60 s im lặng → xoá file tạm.
+
+---
+
+## 13. Tải file về (UC-16) — bước 15
+
+Chuẩn bị: file ~2,5 MB đã upload ở mục 12 (39 chunk). alice tải file bob gửi lên.
+
+| # | Thao tác | Log T1 / kết quả |
+|---|---|---|
+| 13.1 | alice mở task 1 → bấm **Download** ở dòng file → chọn nơi lưu (tên mặc định = tên file) | `<< DOWNLOAD_START\|<fileId>` → `>> RES\|..\|OK\|<b64 tên>\|2500000\|39\|<sha256>` |
+| 13.2 | Trong lúc tải | 39 dòng `<< DOWNLOAD_CHUNK\|<fileId>\|i` → `>> RES\|..\|OK\|i\|<b64 data>` lần lượt; thanh tiến trình "i/39 chunks"; các nút Download bị khoá (tải 1 file một lúc) |
+| 13.3 | Tải xong | "Saved <đường dẫn>"; trong thư mục chỉ có file đúng tên, **không** còn `<tên>.part`; mở được file, giống hệt file gốc |
+| 13.4 | Tải lại, bấm **Cancel** giữa chừng | client ngừng gửi DOWNLOAD_CHUNK, xoá `<tên>.part`, "Download cancelled"; **không** gửi gì cho server (A2) |
+| 13.5 | Đang tải thì tắt server (Ctrl+C T1), bật lại | client báo lỗi + "n/39 chunks kept"; sau "Reconnected" **tự tải tiếp**: `DOWNLOAD_START` rồi chỉ các `DOWNLOAD_CHUNK` từ chunk n trở đi (A1); cũng có thể bấm **Retry download** |
+| 13.6 | Xoá file `data/files/<fileId>.bin` trên server rồi bấm Download | `>> RES\|..\|ERROR\|900\|...`, "Server error, please try again" (E4) |
+| 13.7 | Trong lúc tải, chat ở tab Chat | tin nhắn vẫn đi lại bình thường xen giữa các chunk |
+
+Kiểm tra server qua console (đăng nhập alice; `<id>` = fileId của file `x.bin` 3 byte upload qua console ở mục 12; carol không phải member):
+```
+> DOWNLOAD_START|<id>       -> OK|eC5iaW4|3|1|039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+> DOWNLOAD_CHUNK|<id>|0     -> OK|0|AQID
+> DOWNLOAD_CHUNK|<id>|0     -> OK|0|AQID   (hỏi lại bao nhiêu lần cũng được: server không giữ trạng thái)
+> DOWNLOAD_CHUNK|<id>|1     -> ERROR|602 (chỉ có chunk 0)
+> DOWNLOAD_START|99         -> ERROR|405
+carol> DOWNLOAD_START|<id>  -> ERROR|301
+```
+
+- [ ] Giải thích: client **kéo** từng chunk (stop-and-wait) → client tự điều khiển tốc độ, sự kiện vẫn đến xen giữa, và tải tiếp được sau khi mất kết nối vì server không giữ trạng thái tải.
+- [ ] Giải thích: ghi vào `<tên>.part`, kiểm tra SHA-256 xong mới đổi tên → không bao giờ có file hỏng mang tên thật; SHA sai → xoá file tạm, "Download corrupted" (E5).
+- [ ] Giải thích: mỗi DOWNLOAD_CHUNK đều kiểm tra lại quyền (member) và chỉ số chunk.
 
 ---
 

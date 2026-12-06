@@ -21,7 +21,7 @@ import vn.hust.taskmanager.server.handlers.MemberHandler;
 import vn.hust.taskmanager.server.handlers.ProjectHandler;
 import vn.hust.taskmanager.server.handlers.TaskHandler;
 
-/** UC-15 through the Dispatcher. alice owns project 1 with task 1, bob is a member, carol is not. */
+/** UC-15 upload and UC-16 download through the Dispatcher. alice owns project 1 with task 1, bob is a member, carol is not. */
 class FileUploadTest {
     private static final int CHUNK = Protocol.CHUNK_SIZE;
 
@@ -243,6 +243,46 @@ class FileUploadTest {
         assertEquals(1, files.openUploads());
         assertEquals(1, Files.list(dir.resolve("files").resolve("tmp")).count());
         assertEquals("", ok(req(alice, "UPLOAD_ABORT|" + alices)));
+    }
+
+    // ---- UC-16 download ----
+
+    /** Uploads data as bob and returns the fileId. */
+    private long uploadAll(String name, byte[] data) throws Exception {
+        long up = start(bob, name, data.length);
+        for (int i = 0; i < chunks(data.length); i++) req(bob, "UPLOAD_CHUNK|" + up + "|" + i + "|" + chunk(data, i));
+        return Long.parseLong(ok(req(bob, "UPLOAD_END|" + up + "|" + sha(data))).substring(1));
+    }
+
+    @Test
+    void downloadGivesMetadataThenAnyChunk() throws Exception {
+        byte[] data = randomBytes(2 * CHUNK + 1234);
+        long id = uploadAll("báo cáo.pdf", data);
+        assertEquals("|" + b64("báo cáo.pdf") + "|" + data.length + "|3|" + sha(data),
+                ok(req(alice, "DOWNLOAD_START|" + id)));
+        java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i < 3; i++) {
+            String[] f = ok(req(alice, "DOWNLOAD_CHUNK|" + id + "|" + i)).split("\\|");
+            assertEquals(Integer.toString(i), f[1]);
+            got.write(Base64Url.decodeBytes(f[2]));
+        }
+        assertArrayEquals(data, got.toByteArray());
+        assertEquals("|1|" + chunk(data, 1), ok(req(alice, "DOWNLOAD_CHUNK|" + id + "|1")));   // again: no state (A1)
+        assertEquals("|2|" + chunk(data, 2), ok(req(bob, "DOWNLOAD_CHUNK|" + id + "|2")));     // last chunk = the rest
+    }
+
+    @Test
+    void downloadExceptionFlows() throws Exception {
+        long id = uploadAll("x.bin", new byte[] {1, 2, 3});
+        assertCode(405, req(alice, "DOWNLOAD_START|99"));                    // E1
+        assertCode(405, req(alice, "DOWNLOAD_CHUNK|99|0"));
+        assertCode(301, req(carol, "DOWNLOAD_START|" + id));                 // E2
+        assertCode(301, req(carol, "DOWNLOAD_CHUNK|" + id + "|0"));
+        assertCode(602, req(alice, "DOWNLOAD_CHUNK|" + id + "|1"));          // E3: only chunk 0
+        assertCode(102, req(alice, "DOWNLOAD_CHUNK|" + id + "|-1"));
+        Files.delete(dir.resolve("files").resolve(id + ".bin"));
+        assertCode(900, req(alice, "DOWNLOAD_START|" + id));                 // E4 missing on disk
+        assertCode(900, req(alice, "DOWNLOAD_CHUNK|" + id + "|0"));
     }
 
     @Test

@@ -3,10 +3,13 @@ package vn.hust.taskmanager.client.net;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.BitSet;
 import java.util.HexFormat;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -20,7 +23,8 @@ import vn.hust.taskmanager.common.ProtocolException;
 import vn.hust.taskmanager.common.Validators;
 
 /**
- * File transfer over the normal TCP Connection (no second socket): UC-15 upload (STEP 14).
+ * File transfer over the normal TCP Connection (no second socket): UC-15 upload (STEP 14)
+ * and UC-16 download (STEP 15).
  *
  * Every method BLOCKS until the whole file is sent, so call it from a background thread, never
  * from the JavaFX thread. It is stop-and-wait: one chunk, wait for its OK, then the next one.
@@ -135,6 +139,128 @@ public final class FileTransfer {
             return ResponseReader.number(single(done));
         } catch (ResponseReader.UnexpectedResponseException e) {
             throw new TransferException(0, e.getMessage());
+        }
+    }
+
+    // ---------------------------------------------------------------- UC-16 download (STEP 15)
+
+    /**
+     * One download, kept between attempts so a resume asks only for the chunks still missing
+     * (A1: the server keeps no download state). Chunks are written to "&lt;target&gt;.part" next to
+     * the chosen file, which is renamed to the target only after the SHA-256 check.
+     */
+    public static final class Download {
+        public final long fileId;
+        public final Path target;
+        public final Path temp;
+        private final BitSet received = new BitSet();
+        private String fileName;
+        private long size = -1;
+        private int total;
+        private String sha;
+
+        public Download(long fileId, Path target) {
+            this.fileId = fileId;
+            this.target = target;
+            this.temp = target.resolveSibling(target.getFileName() + ".part");
+        }
+
+        /** Chunks received so far (0 before the first DOWNLOAD_START). */
+        public int received() {
+            return received.cardinality();
+        }
+
+        public int totalChunks() {
+            return total;
+        }
+
+        /** Stops for good: deletes the temporary file (A2 cancel, E5 corrupted). */
+        public void discard() {
+            received.clear();
+            size = -1;
+            try {
+                Files.deleteIfExists(temp);
+            } catch (IOException ignored) {
+                // nothing more to do
+            }
+        }
+    }
+
+    /**
+     * UC-16 main flow: DOWNLOAD_START, then DOWNLOAD_CHUNK for every chunk not received yet
+     * (stop-and-wait), SHA-256 check, rename. Called again with the same Download after a failure,
+     * it resumes (A1). When cancelled() becomes true the temporary file is deleted (A2); nothing is
+     * sent to the server. On a SHA-256 mismatch the temporary file is deleted and code 603 is thrown (E5).
+     */
+    public static void download(Connection conn, Download d, Progress progress, BooleanSupplier cancelled)
+            throws TransferException, CancelledException {
+        // step 2: file name, size, totalChunks, sha256Hex (sent again on a resume: the file must be the same)
+        Message meta = call(conn, Command.DOWNLOAD_START, Long.toString(d.fileId));
+        String name;
+        long size;
+        int total;
+        String sha;
+        try {
+            ResponseReader.fieldCount(meta, 4);
+            name = Validators.fileName(Base64Url.decodeText(meta.field(0)));
+            size = ResponseReader.number(meta.field(1));
+            total = (int) ResponseReader.number(meta.field(2));
+            sha = meta.field(3);
+            Validators.sha256Hex(sha);
+            if (size < 1 || size > Protocol.MAX_FILE_SIZE || total != chunksFor(size)) {
+                throw new TransferException(0, "Unexpected server response (size " + size + ", " + total + " chunks)");
+            }
+        } catch (ResponseReader.UnexpectedResponseException | ProtocolException e) {
+            throw new TransferException(0, "Unexpected server response: " + e.getMessage());
+        }
+        if (d.size != size || !sha.equals(d.sha)) {        // first attempt, or the file changed: start over
+            d.received.clear();
+        }
+        d.fileName = name;
+        d.size = size;
+        d.total = total;
+        d.sha = sha;
+
+        try (RandomAccessFile out = new RandomAccessFile(d.temp.toFile(), "rw")) {
+            out.setLength(size);
+            for (int i = d.received.nextClearBit(0); i < total; i = d.received.nextClearBit(i + 1)) {
+                if (cancelled.getAsBoolean()) {
+                    out.close();
+                    d.discard();
+                    throw new CancelledException();                                        // A2
+                }
+                Message res = callWithRetry(conn, Command.DOWNLOAD_CHUNK, Long.toString(d.fileId), Integer.toString(i));
+                int expected = (int) Math.min(Protocol.CHUNK_SIZE, size - (long) i * Protocol.CHUNK_SIZE);
+                byte[] data;
+                try {                                                                       // E6: check every chunk
+                    ResponseReader.fieldCount(res, 2);
+                    if (ResponseReader.number(res.field(0)) != i) throw new ProtocolException(ErrorCode.INVALID_CHUNK, "wrong index");
+                    data = Base64Url.decodeBytes(res.field(1));
+                    if (data.length != expected) throw new ProtocolException(ErrorCode.INVALID_CHUNK, "wrong size");
+                } catch (ResponseReader.UnexpectedResponseException | ProtocolException e) {
+                    throw new TransferException(0, "Bad chunk " + i + " from the server: " + e.getMessage());
+                }
+                out.seek((long) i * Protocol.CHUNK_SIZE);                                   // step 5: at its offset
+                out.write(data);
+                d.received.set(i);
+                progress.update(d.received(), total);
+            }
+        } catch (IOException e) {
+            throw new TransferException(0, "Cannot write " + d.temp + ": " + e.getMessage());
+        }
+
+        try {
+            if (!sha256Of(d.temp).equals(sha)) {                                            // E5
+                d.discard();
+                throw new TransferException(ErrorCode.CHECKSUM_MISMATCH.code(), "Download corrupted");
+            }
+            try {
+                Files.move(d.temp, d.target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(d.temp, d.target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new TransferException(0, "Cannot save " + d.target + ": " + e.getMessage());
         }
     }
 

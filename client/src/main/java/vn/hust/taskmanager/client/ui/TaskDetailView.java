@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -46,7 +48,8 @@ import vn.hust.taskmanager.common.Validators;
  *  - UC-14 Add comment, kept live by EVT|COMMENT_ADDED
  *  - UC-15 Attach file (STEP 14): file chooser, upload on a background thread with a progress bar
  *    and Cancel; FILE_ATTACHED from other members adds their files live
- * Download (UC-16) is added to the attachment list by STEP 15.
+ *  - UC-16 Download file (STEP 15): Download button on each file, save dialog, progress bar,
+ *    Cancel; a download cut by a lost connection resumes after the reconnect (missing chunks only)
  *
  * The protocol has no command that returns a task's description (GET_TASKS leaves it out and
  * UC-12 only loads comments and files), so the description is not shown here.
@@ -98,6 +101,18 @@ public class TaskDetailView extends VBox {
     private volatile boolean cancelRequested = false;
     private Path lastUpload;                    // for "Retry upload" after a failure
 
+    // ---- download (UC-16, STEP 15)
+    private final BooleanProperty downloading = new SimpleBooleanProperty(false);
+    private final ProgressBar downloadBar = new ProgressBar(0);
+    private final Button cancelDownload = new Button("Cancel");
+    private final Button retryDownload = new Button("Retry download");
+    private final Label downloadStatus = new Label();
+    private final HBox downloadActions = new HBox(8);
+    private volatile boolean cancelDownloadRequested = false;
+    private FileTransfer.Download job;          // a download that stopped and can be resumed (A1), or null
+    private String jobName;
+    private boolean jobInterrupted = false;     // connection lost: resumed by itself after the reconnect
+
     TaskDetailView(ClientApp app, TasksTab parent, TaskItem task, boolean owner) {
         this.app = app;
         this.parent = parent;
@@ -142,6 +157,9 @@ public class TaskDetailView extends VBox {
     public void reload() {
         loadComments();
         loadAttachments();
+        if (job != null && jobInterrupted && !downloading.get()) {
+            download(job, jobName);                                       // UC-16 A1: only the missing chunks
+        }
     }
 
     // ---------------------------------------------------------------- info, UC-13
@@ -372,7 +390,20 @@ public class TaskDetailView extends VBox {
             n.managedProperty().bind(n.visibleProperty());
         }
         fileActions.getChildren().addAll(attach, uploadBar, cancelUpload, retryUpload, fileRetry, fileStatus);
-        VBox card = new VBox(10, header, fileList, fileActions);
+
+        downloadBar.setPrefWidth(160);
+        cancelDownload.setOnAction(e -> cancelDownloadRequested = true);    // A2: stop asking, delete the temp file
+        retryDownload.setOnAction(e -> {
+            if (job != null) download(job, jobName);
+        });
+        downloadStatus.setWrapText(true);
+        downloadActions.setAlignment(Pos.CENTER_LEFT);
+        downloadActions.getChildren().addAll(downloadBar, cancelDownload, retryDownload, downloadStatus);
+        for (javafx.scene.Node n : List.of(downloadBar, cancelDownload, retryDownload, downloadActions)) {
+            n.setVisible(false);
+            n.managedProperty().bind(n.visibleProperty());
+        }
+        VBox card = new VBox(10, header, fileList, fileActions, downloadActions);
         card.getStyleClass().add("card");
         return card;
     }
@@ -491,6 +522,100 @@ public class TaskDetailView extends VBox {
         retryUpload.setVisible(true);                                      // starts again from UPLOAD_START
     }
 
+    // ---------------------------------------------------------------- download, UC-16 (STEP 15)
+
+    /** Step 1: the user presses Download and chooses where to save. */
+    private void chooseSaveFile(AttachmentItem f) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Save \"" + f.name() + "\"");
+        chooser.setInitialFileName(f.name());
+        File target = chooser.showSaveDialog(getScene() == null ? null : getScene().getWindow());
+        if (target != null) download(new FileTransfer.Download(f.id(), target.toPath()), f.name());
+    }
+
+    /** Steps 2-5 on a background thread; also Retry and the resume after a reconnect (same Download). */
+    private void download(FileTransfer.Download d, String name) {
+        job = d;
+        jobName = name;
+        jobInterrupted = false;
+        downloadActions.setVisible(true);
+        retryDownload.setVisible(false);
+        Connection conn = app.connection();
+        if (conn == null || !conn.isConnected()) {
+            jobInterrupted = true;                                        // tried again after the reconnect
+            setResult(downloadStatus, false, "Not connected to the server");
+            retryDownload.setVisible(true);
+            return;
+        }
+        cancelDownloadRequested = false;
+        downloading.set(true);
+        downloadBar.setProgress(d.totalChunks() == 0 ? 0 : (double) d.received() / d.totalChunks());
+        downloadBar.setVisible(true);
+        cancelDownload.setVisible(true);
+        downloadStatus.getStyleClass().setAll("label", "muted");
+        downloadStatus.setText((d.received() > 0 ? "Resuming " : "Downloading ") + name + "...");
+
+        Thread worker = new Thread(() -> {
+            int code = 0;
+            String error = null;
+            try {
+                FileTransfer.download(conn, d, (done, total) -> Platform.runLater(() -> {
+                    downloadBar.setProgress((double) done / total);           // step 3: progress bar
+                    downloadStatus.setText("Downloading " + name + ": " + done + "/" + total + " chunks");
+                }), () -> cancelDownloadRequested);
+            } catch (TransferException e) {
+                code = e.code();
+                error = e.getMessage();
+            } catch (CancelledException e) {
+                code = -1;
+            }
+            int failCode = code;
+            String detail = error;
+            Platform.runLater(() -> downloadFinished(d, name, failCode, detail));
+        }, "download");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** failCode 0 with detail null = saved, -1 = cancelled, otherwise the server code (0 = no code). */
+    private void downloadFinished(FileTransfer.Download d, String name, int failCode, String detail) {
+        downloading.set(false);
+        downloadBar.setVisible(false);
+        cancelDownload.setVisible(false);
+        if (failCode == 0 && detail == null) {
+            job = null;
+            setResult(downloadStatus, true, "Saved " + d.target);           // step 5: verified and renamed
+            return;
+        }
+        boolean resumable = failCode == 0 || failCode == 900 || failCode == 603;
+        if (!resumable || getScene() == null) {
+            // stopped for good, or this screen was closed (log out...): nobody will resume it
+            d.discard();
+            job = null;
+        }
+        switch (failCode) {
+            case -1 -> setResult(downloadStatus, false, "Download cancelled");                  // A2
+            case 405 -> {                                                                        // E1
+                setResult(downloadStatus, false, "This file no longer exists");
+                loadAttachments();
+            }
+            case 301, 402 -> {                                                                   // E2
+                app.showProjects();
+                app.showInfo(ErrorMessages.text(failCode));
+            }
+            case 602 -> setResult(downloadStatus, false, "Download error (bad chunk index): " + detail); // E3
+            case 900 -> setResult(downloadStatus, false, "Server error, please try again");      // E4
+            case 603 -> setResult(downloadStatus, false, "Download corrupted");                  // E5: temp deleted
+            case 0 -> {                                                                          // A1, E6
+                jobInterrupted = job != null;          // resumed by itself when the screen reloads after a reconnect
+                setResult(downloadStatus, false, detail + (d.received() > 0
+                        ? " - " + d.received() + "/" + d.totalChunks() + " chunks kept" : ""));
+            }
+            default -> setResult(downloadStatus, false, ErrorMessages.text(failCode));
+        }
+        retryDownload.setVisible(job != null);
+    }
+
     /** EVT|FILE_ATTACHED|projectId|taskId|fileId|b64 fileName|fileSize|uploaderUsername for this task (step 8). */
     void onFileAttached(Message evt) throws UnexpectedResponseException {
         // the event carries no time: the moment it arrives is shown until the next GET_ATTACHMENTS
@@ -561,7 +686,7 @@ public class TaskDetailView extends VBox {
         }
     }
 
-    /** One attachment. STEP 15 adds a Download button through fileButtons(). */
+    /** One attachment, with its Download button (fileButtons). */
     private final class FileCell extends ListCell<AttachmentItem> {
         @Override
         protected void updateItem(AttachmentItem f, boolean empty) {
@@ -587,8 +712,12 @@ public class TaskDetailView extends VBox {
         }
     }
 
-    /** Buttons at the end of a file row (none yet; Download in STEP 15). */
+    /** Buttons at the end of a file row: Download (UC-16), one download at a time. */
     protected List<javafx.scene.Node> fileButtons(AttachmentItem f) {
-        return List.of();
+        Button download = new Button("Download");
+        download.setMinWidth(Region.USE_PREF_SIZE);
+        download.disableProperty().bind(downloading);
+        download.setOnAction(e -> chooseSaveFile(f));
+        return List.of(download);
     }
 }
