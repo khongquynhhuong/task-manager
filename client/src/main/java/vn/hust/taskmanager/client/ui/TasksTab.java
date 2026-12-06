@@ -2,7 +2,6 @@ package vn.hust.taskmanager.client.ui;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
@@ -148,16 +147,18 @@ public class TasksTab extends BorderPane {
 
     private void showTasks(Message res) {
         try {
-            List<TaskItem> items = new ArrayList<>();
-            for (List<String> f : ResponseReader.items(res, 6)) {
-                items.add(TaskItem.fromListItem(f));
-            }
-            tasks.setAll(items);
-            updateStatus();
+            setTasks(TaskItem.fromResponse(res));
         } catch (ResponseReader.UnexpectedResponseException e) {
             status.setText("Unexpected server response");        // E3
             retry.setVisible(true);
         }
+    }
+
+    /** Replaces the whole list (GET_TASKS answered here or in the Gantt tab). */
+    public void setTasks(List<TaskItem> items) {
+        tasks.setAll(items);
+        retry.setVisible(false);
+        updateStatus();
     }
 
     private void updateStatus() {
@@ -201,6 +202,8 @@ public class TasksTab extends BorderPane {
         // Dates: picker only, no free typing (field table); due cannot be before start.
         startDate.setEditable(false);
         dueDate.setEditable(false);
+        startDate.setConverter(dayConverter());                         // dd/MM/yyyy like the list
+        dueDate.setConverter(dayConverter());
         startDate.setPromptText("Start date");
         dueDate.setPromptText("Due date");
         startDate.setValue(LocalDate.now());
@@ -342,6 +345,20 @@ public class TasksTab extends BorderPane {
                 default -> fail.text();                                  // E5
             });
         }, Long.toString(task.id()), user);
+    }
+
+    private static javafx.util.StringConverter<LocalDate> dayConverter() {
+        return new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(LocalDate d) {
+                return d == null ? "" : DAY.format(d);
+            }
+
+            @Override
+            public LocalDate fromString(String s) {
+                return s == null || s.isBlank() ? null : LocalDate.parse(s.trim(), DAY);
+            }
+        };
     }
 
     private static void setResult(Label label, boolean ok, String text) {

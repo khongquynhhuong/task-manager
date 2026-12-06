@@ -1,10 +1,12 @@
 package vn.hust.taskmanager.client.ui;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import vn.hust.taskmanager.client.net.ResponseReader;
 import vn.hust.taskmanager.client.net.ResponseReader.UnexpectedResponseException;
 import vn.hust.taskmanager.common.Base64Url;
+import vn.hust.taskmanager.common.Message;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.ProtocolException;
 import vn.hust.taskmanager.common.Validators;
@@ -27,6 +29,15 @@ public record TaskItem(long id, String title, LocalDate start, LocalDate due, St
     public static TaskItem fromListItem(List<String> f) throws UnexpectedResponseException {
         if (f.size() != 6) throw new UnexpectedResponseException("task with " + f.size() + " sub-fields");
         return parse(f.get(0), f.get(1), f.get(2), f.get(3), f.get(4), f.get(5));
+    }
+
+    /** The whole GET_TASKS response: RES|id|OK|count|item|... (used by the task list and the Gantt chart). */
+    public static List<TaskItem> fromResponse(Message res) throws UnexpectedResponseException {
+        List<TaskItem> out = new ArrayList<>();
+        for (List<String> f : ResponseReader.items(res, 6)) {
+            out.add(fromListItem(f));
+        }
+        return out;
     }
 
     /** Same fields in the same order as the list item and the TASK_CREATED event. */
