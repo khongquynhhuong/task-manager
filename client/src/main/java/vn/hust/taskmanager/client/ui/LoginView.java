@@ -118,6 +118,15 @@ public class LoginView extends VBox {
             return;
         }
 
+        send(host, port, user, pw, name, true);
+    }
+
+    /**
+     * Connects if needed (a new connection when the server closed the idle one, UC-03 E2), then
+     * sends REGISTER or LOGIN. mayRetry: if the server closed the connection just as the request
+     * left, it never read it; open a new connection and send it once more.
+     */
+    private void send(String host, int port, String user, String pw, String name, boolean mayRetry) {
         submit.setDisable(true);
         app.ensureConnected(host, port).whenComplete((ok, err) -> javafx.application.Platform.runLater(() -> {
             submit.setDisable(false);
@@ -125,21 +134,33 @@ public class LoginView extends VBox {
                 error.setText("Cannot connect to " + host + ":" + port + " (" + rootMessage(err) + ")");
                 return;
             }
-            if (registerMode) register(user, pw, name);
-            else login(user, pw);
+            Runnable retry = mayRetry ? () -> send(host, port, user, pw, name, false) : null;
+            if (registerMode) register(user, pw, name, retry);
+            else login(user, pw, retry);
         }));
     }
 
-    private void register(String user, String pw, String name) {
+    /** True when the request failed because the connection is closed and one retry is allowed. */
+    private boolean retryOnClosed(ErrorMessages.Failure fail, Runnable retry) {
+        if (retry == null || fail.code() != 0) return false;
+        var c = app.connection();
+        if (c != null && c.isConnected()) return false;     // a real failure (e.g. timeout): show it
+        retry.run();
+        return true;
+    }
+
+    private void register(String user, String pw, String name, Runnable retry) {
         app.call(Command.REGISTER, submit, res -> {
             setMode(false);                                 // UC-01 step 4: open Log in, username filled
             password.clear();
             confirm.clear();
             error.setText("Registration successful, please log in");
-        }, fail -> error.setText(fail.text()), user, Base64Url.encodeText(pw), Base64Url.encodeText(name));
+        }, fail -> {
+            if (!retryOnClosed(fail, retry)) error.setText(fail.text());
+        }, user, Base64Url.encodeText(pw), Base64Url.encodeText(name));
     }
 
-    private void login(String user, String pw) {
+    private void login(String user, String pw, Runnable retry) {
         app.call(Command.LOGIN, submit, res -> {
             try {
                 ResponseReader.fieldCount(res, 2);          // OK|userId|b64 displayName
@@ -150,6 +171,7 @@ public class LoginView extends VBox {
                 error.setText(e.getMessage());
             }
         }, fail -> {
+            if (retryOnClosed(fail, retry)) return;
             error.setText(fail.text());
             if (fail.code() == 202) password.clear();       // UC-02 E1: password field cleared
         }, user, Base64Url.encodeText(pw));
