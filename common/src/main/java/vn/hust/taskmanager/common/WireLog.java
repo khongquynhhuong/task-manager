@@ -11,6 +11,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Prints every message that crosses a socket, on the terminal (and the server also
@@ -39,14 +43,26 @@ import java.util.List;
  * program with the environment variable WIRELOG_PING=1:
  *   WIRELOG_PING=1 ./scripts/run-server.sh
  *
- * Thread-safe: every public method ends in one synchronized write, so lines from
- * several client threads never mix.
+ * Thread-safe and never blocking: a caller only stamps the time and puts the line in a queue;
+ * ONE "wirelog" thread writes the queue to the terminal (and the file), in order, so lines
+ * from several threads never mix. Writing to the terminal can block when it shows the text
+ * more slowly than it comes (a video call logs every datagram); before, that blocked every
+ * thread that logged, the JavaFX thread too, and the window froze while the terminal went on
+ * printing. If the queue is full, lines are dropped and a "[LOG] ... not shown" line says how many.
  */
 public final class WireLog {
     static final int MAX_SHOWN_CHARS = 200;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
+    /** About 15 MB of log lines waiting for a slow terminal. */
+    private static final int QUEUE_CAPACITY = 50_000;
 
-    private static BufferedWriter file; // null = terminal only
+    private static final BlockingQueue<String> QUEUE = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
+    private static final AtomicLong ACCEPTED = new AtomicLong();  // lines put in the queue
+    private static final AtomicLong WRITTEN = new AtomicLong();   // lines written by the writer thread
+    private static final AtomicLong DROPPED = new AtomicLong();   // lines lost because the queue was full
+    private static Thread writer;                                 // started by the first line
+
+    private static volatile BufferedWriter file; // null = terminal only
     /** Print PING / PONG lines too (environment variable WIRELOG_PING=1). */
     private static final boolean SHOW_HEARTBEAT = "1".equals(System.getenv("WIRELOG_PING"));
     private static final java.util.regex.Pattern HEARTBEAT =
@@ -100,6 +116,23 @@ public final class WireLog {
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             System.err.println("WireLog: cannot open " + path + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Waits (at most 2 s) until every line logged so far is written. Used at exit and by the
+     * tests; normal code never needs it.
+     */
+    public static void flush() {
+        long target = ACCEPTED.get();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (WRITTEN.get() < target && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 
@@ -176,14 +209,55 @@ public final class WireLog {
         return String.format("%s %-8s", peer, user == null ? "-" : user);
     }
 
+    /**
+     * Stamps the time and queues the line; never waits for the terminal. synchronized only
+     * keeps the time order equal to the queue order (offer() itself never blocks).
+     */
     private static synchronized void print(String body) {
+        if (writer == null) startWriter();
         String out = LocalTime.now().format(TIME) + " " + body;
-        System.out.println(out);
-        if (file != null) {
+        if (QUEUE.offer(out)) {
+            ACCEPTED.incrementAndGet();
+        } else {
+            DROPPED.incrementAndGet(); // terminal far behind: drop rather than freeze the caller
+        }
+    }
+
+    private static void startWriter() {
+        writer = new Thread(WireLog::writeLoop, "wirelog");
+        writer.setDaemon(true); // does not keep the program alive
+        writer.start();
+        // at exit (window closed, Ctrl+C) write what is still queued
+        Runtime.getRuntime().addShutdownHook(new Thread(WireLog::flush, "wirelog-flush"));
+    }
+
+    /** The only thread that writes to the terminal and the file, so it alone may block. */
+    private static void writeLoop() {
+        while (true) {
+            String line;
             try {
-                file.write(out);
-                file.newLine();
-                file.flush(); // flush every line so the log survives a crash
+                line = QUEUE.take();
+            } catch (InterruptedException e) {
+                return;
+            }
+            long dropped = DROPPED.getAndSet(0);
+            if (dropped > 0) {
+                write(LocalTime.now().format(TIME) + " [LOG] " + dropped
+                        + " line(s) not shown: the terminal could not keep up");
+            }
+            write(line);
+            WRITTEN.incrementAndGet();
+        }
+    }
+
+    private static void write(String line) {
+        System.out.println(line);
+        BufferedWriter f = file;
+        if (f != null) {
+            try {
+                f.write(line);
+                f.newLine();
+                f.flush(); // flush every line so the log survives a crash
             } catch (IOException e) {
                 System.err.println("WireLog: write failed: " + e.getMessage());
             }
