@@ -28,7 +28,7 @@ import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.Session;
 
 /**
- * Upload/download state on the server (UC-15, UC-16).
+ * Upload state and stored files on the server (UC-15, UC-16).
  *  - temp file per upload (files/tmp/upload-&lt;id&gt;.part), chunk i written at offset i * CHUNK_SIZE,
  *    received-chunk bitmap
  *  - 60 s idle timer per upload; uploads bound to the session that started them (406 for anyone else)
@@ -250,6 +250,27 @@ public class FileStore {
                 discard(u, "no chunk for " + idleTimeoutMs / 1000 + " s");
             }
         }
+    }
+
+    // ---------------------------------------------------------------- download (UC-16)
+
+    /**
+     * DOWNLOAD_CHUNK: the raw bytes of chunk index of files/&lt;fileId&gt;.bin, read at offset
+     * index * CHUNK_SIZE (the last chunk is the rest). The server keeps no download state:
+     * every chunk is read on its own, so a client can resume after a reconnect (A1).
+     * A missing or short file throws IOException -> the handler answers 900 (E4).
+     */
+    public byte[] readChunk(long fileId, long fileSize, int index) throws IOException {
+        long offset = (long) index * Protocol.CHUNK_SIZE;
+        int len = (int) Math.min(Protocol.CHUNK_SIZE, fileSize - offset);
+        ByteBuffer buf = ByteBuffer.allocate(len);
+        try (FileChannel ch = FileChannel.open(storedFile(fileId), StandardOpenOption.READ)) {
+            while (buf.hasRemaining()) {
+                int n = ch.read(buf, offset + buf.position());
+                if (n < 0) throw new IOException(storedFile(fileId) + " is shorter than " + fileSize + " bytes");
+            }
+        }
+        return buf.array();
     }
 
     /** Uploads in progress (for tests). */

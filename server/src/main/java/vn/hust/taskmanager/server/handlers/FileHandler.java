@@ -2,6 +2,7 @@ package vn.hust.taskmanager.server.handlers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -13,6 +14,7 @@ import vn.hust.taskmanager.common.Message;
 import vn.hust.taskmanager.common.MessageCodec;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.ProtocolException;
+import vn.hust.taskmanager.common.WireLog;
 import vn.hust.taskmanager.server.Dispatcher;
 import vn.hust.taskmanager.server.OnlineRegistry;
 import vn.hust.taskmanager.server.Session;
@@ -21,6 +23,8 @@ import vn.hust.taskmanager.server.files.FileStore;
 
 /**
  * UC-15 Attach file (STEP 14): UPLOAD_START, UPLOAD_CHUNK, UPLOAD_END, UPLOAD_ABORT.
+ * UC-16 Download file (STEP 15): DOWNLOAD_START, DOWNLOAD_CHUNK - stateless, the client pulls
+ * chunk by chunk and may ask for any chunk again (resume after a reconnect, A1).
  *
  * Files travel as Base64URL chunks of 64 KB raw inside normal REQ lines (about 87,400 characters,
  * under the 128 KB line limit), one chunk per request, stop-and-wait. Events and other requests
@@ -45,6 +49,8 @@ public final class FileHandler {
         dispatcher.register(Command.UPLOAD_CHUNK, this::chunk);
         dispatcher.register(Command.UPLOAD_END, this::end);
         dispatcher.register(Command.UPLOAD_ABORT, this::abort);
+        dispatcher.register(Command.DOWNLOAD_START, this::downloadStart);
+        dispatcher.register(Command.DOWNLOAD_CHUNK, this::downloadChunk);
     }
 
     /** ceil(fileSize / 65,536) */
@@ -133,6 +139,71 @@ public final class FileHandler {
                 Long.toString(u.projectId), Long.toString(u.taskId), Long.toString(fileId),
                 Base64Url.encodeText(u.fileName), Long.toString(u.fileSize), session.username()));
         return List.of(Long.toString(fileId));
+    }
+
+    // ---------------------------------------------------------------- UC-16 download
+
+    /** One attachment row, after the access checks. */
+    private record StoredFile(long id, String fileName, long fileSize, String sha256Hex) {
+        int totalChunks() {
+            return (int) chunksFor(fileSize);
+        }
+    }
+
+    /** E1 405 if the file does not exist, E2 301 if the sender is not a member of its project. */
+    private StoredFile requireFile(Session session, long fileId) throws ProtocolException {
+        return db.inTransaction(c -> {
+            long projectId;
+            StoredFile f;
+            try (PreparedStatement ps = c.prepareStatement("SELECT a.file_name, a.file_size, a.sha256_hex, t.project_id"
+                    + " FROM attachments a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?")) {
+                ps.setLong(1, fileId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new ProtocolException(ErrorCode.FILE_NOT_FOUND, "file not found");
+                    f = new StoredFile(fileId, rs.getString(1), rs.getLong(2), rs.getString(3));
+                    projectId = rs.getLong(4);
+                }
+            }
+            Access.requireMember(c, projectId, session.userId());
+            return f;
+        });
+    }
+
+    /** E4: the row exists but the file is gone from the server's disk -> 900. */
+    private static ProtocolException missingOnDisk(StoredFile f, IOException e) {
+        WireLog.socket("file " + f.id() + " cannot be read: " + e.getMessage());
+        return new ProtocolException(ErrorCode.INTERNAL_ERROR, "file missing on the server");
+    }
+
+    /** REQ|id|DOWNLOAD_START|fileId -> RES|id|OK|b64 fileName|fileSize|totalChunks|sha256Hex */
+    List<String> downloadStart(Session session, Message request) throws ProtocolException {
+        StoredFile f = requireFile(session, Long.parseLong(request.field(0)));
+        try {
+            if (Files.size(files.storedFile(f.id())) != f.fileSize()) {
+                throw new IOException("size on disk differs from " + f.fileSize());
+            }
+        } catch (IOException e) {
+            throw missingOnDisk(f, e);                                                            // E4
+        }
+        return List.of(Base64Url.encodeText(f.fileName()), Long.toString(f.fileSize()),
+                Integer.toString(f.totalChunks()), f.sha256Hex());
+    }
+
+    /** REQ|id|DOWNLOAD_CHUNK|fileId|chunkIndex -> RES|id|OK|chunkIndex|b64 data */
+    List<String> downloadChunk(Session session, Message request) throws ProtocolException {
+        StoredFile f = requireFile(session, Long.parseLong(request.field(0)));                   // checked every chunk
+        long index = Long.parseLong(request.field(1));
+        if (index >= f.totalChunks()) {
+            throw new ProtocolException(ErrorCode.INVALID_CHUNK,
+                    "chunkIndex must be 0.." + (f.totalChunks() - 1) + ", got " + index);           // E3
+        }
+        byte[] data;
+        try {
+            data = files.readChunk(f.id(), f.fileSize(), (int) index);
+        } catch (IOException e) {
+            throw missingOnDisk(f, e);                                                            // E4
+        }
+        return List.of(Long.toString(index), Base64Url.encodeBytes(data));
     }
 
     /** REQ|id|UPLOAD_ABORT|uploadId -> RES|id|OK (A1: the user cancelled; temp file deleted). */
