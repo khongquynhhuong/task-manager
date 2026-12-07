@@ -29,6 +29,7 @@ public class LoginView extends VBox {
     private final TextField displayName = new TextField();
     private final Label title = new Label();
     private final Label error = new Label();
+    private final Label strengthHint = new Label();
     private final Button submit = new Button();
     private final Hyperlink switchMode = new Hyperlink();
     private final GridPane form = new GridPane();
@@ -52,6 +53,8 @@ public class LoginView extends VBox {
         submit.setMaxWidth(Double.MAX_VALUE);
         submit.setOnAction(e -> submit());
         switchMode.setOnAction(e -> setMode(!registerMode));
+        // UC-01 field table, password "Strength hint": client only, never blocks Register
+        password.textProperty().addListener((obs, old, pw) -> showStrength(pw));
 
         setSpacing(14);
         setPadding(new Insets(28));
@@ -76,9 +79,58 @@ public class LoginView extends VBox {
         form.addRow(row++, new Label("Username"), username);
         form.addRow(row++, new Label("Password"), password);
         if (register) {
+            form.add(strengthHint, 1, row++);
+            showStrength(password.getText());
             form.addRow(row++, new Label("Confirm password"), confirm);
             form.addRow(row, new Label("Display name"), displayName);
         }
+    }
+
+    /** Updates the hint under the password field; only the 8-64 length is a real rule (server 102). */
+    private void showStrength(String pw) {
+        strengthHint.getStyleClass().removeAll("muted", "error-text", "warn-text", "success-text");
+        if (pw.isEmpty()) {
+            strengthHint.setText("8-64 characters");
+            strengthHint.getStyleClass().add("muted");
+            return;
+        }
+        Strength s = strength(pw);
+        strengthHint.setText(s.text);
+        strengthHint.getStyleClass().add(s.style);
+    }
+
+    enum Strength {
+        TOO_SHORT("Too short: at least 8 characters", "error-text"),
+        TOO_LONG("Too long: at most 64 characters", "error-text"),
+        WEAK("Weak: mix upper/lower case, digits and symbols", "error-text"),
+        MEDIUM("Medium: 12+ characters with 3 kinds is stronger", "warn-text"),
+        STRONG("Strong", "success-text");
+
+        final String text;
+        final String style;
+
+        Strength(String text, String style) {
+            this.text = text;
+            this.style = style;
+        }
+    }
+
+    /** Counts character kinds (lower, upper, digit, other) and looks at the length. */
+    static Strength strength(String pw) {
+        int len = pw.codePointCount(0, pw.length());
+        if (len < 8) return Strength.TOO_SHORT;
+        if (len > 64) return Strength.TOO_LONG;
+        boolean lower = false, upper = false, digit = false, other = false;
+        for (int cp : pw.codePoints().toArray()) {
+            if (Character.isLowerCase(cp)) lower = true;
+            else if (Character.isUpperCase(cp)) upper = true;
+            else if (Character.isDigit(cp)) digit = true;
+            else other = true;
+        }
+        int kinds = (lower ? 1 : 0) + (upper ? 1 : 0) + (digit ? 1 : 0) + (other ? 1 : 0);
+        if (kinds >= 3 && len >= 12) return Strength.STRONG;
+        if (kinds >= 2) return Strength.MEDIUM;
+        return Strength.WEAK;
     }
 
     private void submit() {

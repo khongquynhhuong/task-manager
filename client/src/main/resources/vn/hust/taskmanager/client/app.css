@@ -47,6 +47,7 @@
 .error-text { -fx-text-fill: #e5484d; }
 .task-description { -fx-text-fill: #2b3140; -fx-line-spacing: 2; }
 .success-text { -fx-text-fill: #2f9e5f; }
+.warn-text { -fx-text-fill: #c27c0e; }
 
 /* ---------- cards ---------- */
 .card {
