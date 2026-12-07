@@ -17,12 +17,13 @@ import vn.hust.taskmanager.common.ProtocolException;
 import vn.hust.taskmanager.common.Validators;
 
 /**
- * UC-01 Register and UC-02 Log in, plus the server address "ip:port".
+ * UC-01 Register and UC-02 Log in. The server address "ip:port" comes from --server
+ * (scripts/run-client.sh --server 192.168.1.10:5000); it is not shown on the screen.
  * Client checks use the same Validators as the server; the button is disabled while waiting.
  */
 public class LoginView extends VBox {
     private final ClientApp app;
-    private final TextField server = new TextField();
+    private final String server;          // "ip:port", from --server (not shown: users do not need it)
     private final TextField username = new TextField();
     private final PasswordField password = new PasswordField();
     private final PasswordField confirm = new PasswordField();
@@ -37,7 +38,7 @@ public class LoginView extends VBox {
 
     public LoginView(ClientApp app, String serverAddress, String info) {
         this.app = app;
-        server.setText(serverAddress);
+        this.server = serverAddress;
         title.getStyleClass().add("title");
         error.getStyleClass().add("error-text");
         error.setWrapText(true);
@@ -75,7 +76,6 @@ public class LoginView extends VBox {
         switchMode.setText(register ? "Already have an account? Log in" : "No account yet? Register");
         form.getChildren().clear();
         int row = 0;
-        form.addRow(row++, new Label("Server (ip:port)"), server);
         form.addRow(row++, new Label("Username"), username);
         form.addRow(row++, new Label("Password"), password);
         if (register) {
@@ -142,13 +142,13 @@ public class LoginView extends VBox {
         String host;
         int port;
         try {
-            String[] hp = server.getText().trim().split(":");
+            String[] hp = server.trim().split(":");
             if (hp.length != 2 || hp[0].isBlank()) throw new IllegalArgumentException();
             host = hp[0];
             port = Integer.parseInt(hp[1]);
             if (port < 1 || port > 65535) throw new IllegalArgumentException();
         } catch (RuntimeException e) {
-            error.setText("Server must look like 127.0.0.1:5000");
+            error.setText("Bad server address \"" + server + "\": start the client with --server 127.0.0.1:5000");
             return;
         }
         String name;

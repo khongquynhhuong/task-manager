@@ -60,6 +60,8 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     private int uploads = 0;                 // file uploads running (UC-15), JavaFX thread only
 
     private volatile Connection conn;
+    /** "ip:port" of the server: --server ip:port (run-client.sh / .bat), default 127.0.0.1:5000. */
+    private String serverAddress = "127.0.0.1:5000";
     private String host;
     private int port;
     private final Heartbeat heartbeat = new Heartbeat(this);
@@ -78,6 +80,8 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     @Override
     public void start(Stage stage) {
         this.stage = stage;
+        String fromArgs = getParameters().getNamed().get("server");          // --server=ip:port
+        if (fromArgs != null && !fromArgs.isBlank()) serverAddress = fromArgs.trim();
         status.setPadding(new Insets(4, 8, 4, 8));
         retryButton.setVisible(false);
         retryButton.managedProperty().bind(retryButton.visibleProperty());
@@ -140,7 +144,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         stage.setTitle("Task Manager - Log in");
         // StackPane keeps the login card in the middle; the padding keeps it off the window edge
         javafx.scene.layout.StackPane center = new javafx.scene.layout.StackPane(
-                new LoginView(this, host == null ? "127.0.0.1:5000" : host + ":" + port, info));
+                new LoginView(this, serverAddress, info));
         center.setPadding(new Insets(16));
         setScreen(center);
         showInfo("");
