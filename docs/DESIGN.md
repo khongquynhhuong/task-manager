@@ -188,7 +188,7 @@ Nineteen use cases, all drawn in the use case diagram (section 6), numbered in t
 | UC-09 | Create Task | Project Owner | CREATE\_TASK | TASK\_CREATED |
 | UC-10 | Assign Task | Project Owner | ASSIGN\_TASK | TASK\_ASSIGNED |
 | UC-11 | View Gantt Chart | Project member | GET\_TASKS | (client refreshes on TASK\_\* events) |
-| UC-12 | View Task Details | Project member | GET\_COMMENTS, GET\_ATTACHMENTS | (client refreshes on COMMENT\_ADDED, FILE\_ATTACHED) |
+| UC-12 | View Task Details | Project member | GET\_TASK\_DESCRIPTION, GET\_COMMENTS, GET\_ATTACHMENTS | (client refreshes on COMMENT\_ADDED, FILE\_ATTACHED) |
 | UC-13 | Update Task Status | Assignee or Project Owner | UPDATE\_TASK\_STATUS | TASK\_STATUS\_CHANGED |
 | UC-14 | Add Comment | Project member | ADD\_COMMENT | COMMENT\_ADDED |
 | UC-15 | Attach File | Project member | UPLOAD\_START, UPLOAD\_CHUNK, UPLOAD\_END, UPLOAD\_ABORT | FILE\_ATTACHED |
@@ -740,11 +740,12 @@ The client checks the response: number of items = count, each item has 6 sub-fie
 
 ### UC-12 · View Task Details
 
-**Actor:** Project member · **Precondition:** logged in, member of the task’s project · **Postcondition:** task’s comments and attachment list shown
+**Actor:** Project member · **Precondition:** logged in, member of the task’s project · **Postcondition:** task’s description, comments and attachment list shown
 
 **Requests** — 4 fields each, logged in
 
 ```
+REQ|<requestId>|GET_TASK_DESCRIPTION|<taskId>
 REQ|<requestId>|GET_COMMENTS|<taskId>
 REQ|<requestId>|GET_ATTACHMENTS|<taskId>
 ```
@@ -756,19 +757,22 @@ REQ|<requestId>|GET_ATTACHMENTS|<taskId>
 **Responses**
 
 ```
+RES|<requestId>|OK|<b64 description>                                                       (empty field if none)
 RES|<requestId>|OK|<count>|<commentId>,<authorUsername>,<b64 content>,<timestamp>|...       (oldest first)
 RES|<requestId>|OK|<count>|<fileId>,<b64 fileName>,<fileSize>,<uploaderUsername>,<timestamp>|...   (newest first)
 ```
 
 **Main flow**
 
-1. *Client* opens a task (title, dates, status, assignee already known from GET\_TASKS) and sends both requests.
+1. *Client* opens a task (title, dates, status, assignee already known from GET\_TASKS) and sends the three requests.
 2. *Server* checks each request; task exists; sender is a member of its project → responses above.
-3. *Client* shows the comments and the attachment list (each file with a Download button, UC-16).
+3. *Client* shows the description, the comments and the attachment list (each file with a Download button, UC-16).
+
+The client checks the description response: exactly 1 field, valid Base64URL, long text 0–2000; otherwise “Unexpected server response”, Retry.
 
 **Alternative flows**
 
-- A1 — No comments / no files: count 0 → “No comments yet” / “No files”.
+- A1 — No description / no comments / no files: `RES|<requestId>|OK|` (empty field) / count 0 → “No description” / “No comments yet” / “No files”.
 - A2 — While the task is open, `COMMENT_ADDED` and `FILE_ATTACHED` events update it without a new request.
 
 **Exception flows**
@@ -779,7 +783,7 @@ RES|<requestId>|OK|<count>|<fileId>,<b64 fileName>,<fileSize>,<uploaderUsername>
 | E2 | Not a member | ERROR 301 | Back to project list |
 | E3 | Database failure | ERROR 900 | Retry button |
 
-**Protocol design note:** comments and files are separate requests so the task opens fast and each list can be refreshed on its own; descriptions and comments are not sent in GET\_TASKS to keep that list small.
+**Protocol design note:** description, comments and files are separate requests so the task opens fast and each part can be refreshed on its own; descriptions and comments are not sent in GET\_TASKS to keep that list small (a description can be up to 2000 characters), so the description is loaded only when its task is opened. A description cannot be edited after CREATE\_TASK, so no event is needed for it.
 
 ### UC-13 · Update Task Status
 

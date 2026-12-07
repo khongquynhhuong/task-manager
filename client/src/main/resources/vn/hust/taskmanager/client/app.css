@@ -45,6 +45,7 @@
 .section-title { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #1d2433; }
 .muted { -fx-text-fill: #6b7486; }
 .error-text { -fx-text-fill: #e5484d; }
+.task-description { -fx-text-fill: #2b3140; -fx-line-spacing: 2; }
 .success-text { -fx-text-fill: #2f9e5f; }
 
 /* ---------- cards ---------- */
