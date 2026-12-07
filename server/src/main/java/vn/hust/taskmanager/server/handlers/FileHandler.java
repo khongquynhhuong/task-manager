@@ -25,6 +25,7 @@ import vn.hust.taskmanager.server.files.FileStore;
  * UC-15 Attach file (STEP 14): UPLOAD_START, UPLOAD_CHUNK, UPLOAD_END, UPLOAD_ABORT.
  * UC-16 Download file (STEP 15): DOWNLOAD_START, DOWNLOAD_CHUNK - stateless, the client pulls
  * chunk by chunk and may ask for any chunk again (resume after a reconnect, A1).
+ * UC-20 Delete file: DELETE_ATTACHMENT, by the uploader or the project owner.
  *
  * Files travel as Base64URL chunks of 64 KB raw inside normal REQ lines (about 87,400 characters,
  * under the 128 KB line limit), one chunk per request, stop-and-wait. Events and other requests
@@ -51,6 +52,7 @@ public final class FileHandler {
         dispatcher.register(Command.UPLOAD_ABORT, this::abort);
         dispatcher.register(Command.DOWNLOAD_START, this::downloadStart);
         dispatcher.register(Command.DOWNLOAD_CHUNK, this::downloadChunk);
+        dispatcher.register(Command.DELETE_ATTACHMENT, this::delete);
     }
 
     /** ceil(fileSize / 65,536) */
@@ -204,6 +206,58 @@ public final class FileHandler {
             throw missingOnDisk(f, e);                                                            // E4
         }
         return List.of(Long.toString(index), Base64Url.encodeBytes(data));
+    }
+
+    // ---------------------------------------------------------------- UC-20 delete
+
+    /** What the delete needs to know about the file, read inside the transaction. */
+    private record DeletedFile(long projectId, long taskId) {}
+
+    /**
+     * REQ|id|DELETE_ATTACHMENT|fileId -> RES|id|OK|fileId
+     * + EVT|FILE_DELETED|projectId|taskId|fileId|byUsername to the other members.
+     * 405 file gone (E1, A2), 301 / 402 not a member (E2), 305 not the uploader nor the owner (E3).
+     */
+    List<String> delete(Session session, Message request) throws ProtocolException {
+        long fileId = Long.parseLong(request.field(0));
+        DeletedFile f = db.inTransaction(c -> {
+            long projectId;
+            long taskId;
+            long uploaderId;
+            try (PreparedStatement ps = c.prepareStatement("SELECT t.project_id, a.task_id, a.uploader_id"
+                    + " FROM attachments a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?")) {
+                ps.setLong(1, fileId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new ProtocolException(ErrorCode.FILE_NOT_FOUND, "file not found");
+                    projectId = rs.getLong(1);
+                    taskId = rs.getLong(2);
+                    uploaderId = rs.getLong(3);
+                }
+            }
+            String role = Access.requireMember(c, projectId, session.userId());
+            if (uploaderId != session.userId() && !"OWNER".equals(role)) {
+                throw new ProtocolException(ErrorCode.NOT_UPLOADER_OR_OWNER,
+                        "only the uploader or the owner can delete this file");                  // E3
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM attachments WHERE id = ?")) {
+                ps.setLong(1, fileId);
+                ps.executeUpdate();
+            }
+            return new DeletedFile(projectId, taskId);
+        });
+        // After the commit: no row points to the file any more, so a failure here only leaves
+        // an unreachable file behind, never a listed file that is missing (A3).
+        try {
+            if (!Files.deleteIfExists(files.storedFile(fileId))) {
+                WireLog.socket("file " + fileId + " was already missing on disk");
+            }
+        } catch (IOException e) {
+            WireLog.socket("file " + fileId + " could not be removed from disk: " + e.getMessage());
+        }
+        online.sendToProjectMembers(f.projectId(), session.userId(), MessageCodec.event("FILE_DELETED",
+                Long.toString(f.projectId()), Long.toString(f.taskId()), Long.toString(fileId),
+                session.username()));
+        return List.of(Long.toString(fileId));
     }
 
     /** REQ|id|UPLOAD_ABORT|uploadId -> RES|id|OK (A1: the user cancelled; temp file deleted). */

@@ -86,7 +86,7 @@ Three actors: **User** (any registered person), **Project Owner** and **Project 
 | --- | --- |
 | User | Register Account, Log in, Keep Connection Alive, View My Projects, Create Project, Respond to Invitation, Log out |
 | Project Owner only | Invite Members, Create Task, Assign Task |
-| Project Owner and Project Member | View Project Members, View Gantt Chart, View Task Details, Update Task Status, Add Comment, Attach File, Download File, Chat with Project Members, Conduct Video Calls |
+| Project Owner and Project Member | View Project Members, View Gantt Chart, View Task Details, Update Task Status, Add Comment, Attach File, Download File, Delete File (uploader or owner), Chat with Project Members, Conduct Video Calls |
 
 Roles are per project: the user who creates a project becomes its owner; invited users become members after accepting.
 
@@ -98,7 +98,7 @@ Roles are per project: the user who creates a project becomes its owner; invited
 2. Any logged-in user can create a project and becomes its owner. Only the project owner can invite members, create tasks and assign tasks. The owner is also a member of the project.
 3. Tasks can only be assigned to members of the same project. Each task must have a start date and a due date, and the start date cannot be after the due date.
 4. A task's status (Not Started, In Progress, Completed) can only be updated by its assignee or the project owner.
-5. All project members can comment on tasks, attach and download files (max 10 MB per file) and view the project's Gantt chart.
+5. All project members can comment on tasks, attach and download files (max 10 MB per file) and view the project's Gantt chart. An attached file can be deleted only by the member who uploaded it or by the project owner.
 6. Chat and video calls are limited to members of the same project. Video calls are one-to-one.
 7. Invited users join a project only after accepting the invitation.
 
@@ -173,7 +173,7 @@ REQ|1|LOGIN|alice|<b64 password>   →   RES|1|OK|7|QWxpY2U
 
 ## 11. Use Case Catalogue
 
-Nineteen use cases, all drawn in the use case diagram (section 6), numbered in the order a user meets them: account → session → project → members → tasks → collaboration → log out.
+Twenty use cases. UC-01 … UC-19 are numbered in the order a user meets them: account → session → project → members → tasks → collaboration → log out; UC-20 Delete File was added afterwards and keeps the next free number.
 
 | ID | Use case | Actor | TCP commands | Events pushed by server |
 | --- | --- | --- | --- | --- |
@@ -196,6 +196,7 @@ Nineteen use cases, all drawn in the use case diagram (section 6), numbered in t
 | UC-17 | Chat with Project Members | Project member | SEND\_CHAT, GET\_CHAT\_HISTORY | CHAT\_MESSAGE |
 | UC-18 | Conduct Video Calls | Project member | CALL\_INVITE, CALL\_RESPOND, CALL\_END, CALL\_MEDIA\_STATE + UDP REGISTER, MEDIA | CALL\_INCOMING, CALL\_ACCEPTED, CALL\_REJECTED, CALL\_ENDED, CALL\_MEDIA\_STATE |
 | UC-19 | Log out | User | LOGOUT | CALL\_ENDED to a call peer |
+| UC-20 | Delete File | Uploader or Project Owner | DELETE\_ATTACHMENT | FILE\_DELETED |
 
 ## 12. Message Conventions
 
@@ -260,6 +261,7 @@ Format: `RES|<requestId>|ERROR|<code>|<b64 message>` — the client shows its ow
 | 302 | NOT\_PROJECT\_OWNER | Action is owner-only |
 | 303 | NOT\_ASSIGNEE\_OR\_OWNER | Only the task's assignee or the owner may do this |
 | 304 | TARGET\_NOT\_PROJECT\_MEMBER | The other user named in the request is not a member |
+| 305 | NOT\_UPLOADER\_OR\_OWNER | Only the member who uploaded the file or the owner may do this |
 | 401 | USER\_NOT\_FOUND | No user with that username |
 | 402 | PROJECT\_NOT\_FOUND | No project with that ID |
 | 403 | TASK\_NOT\_FOUND | No task with that ID |
@@ -1126,3 +1128,41 @@ No parameters. Client check: if a call or an upload is running, ask “End the c
 | E3 | No response in 10 s / connection lost | Server cleans up when it notices the closed connection | Log out locally anyway and show the login screen |
 
 **Protocol design note:** the connection is kept so a different user can log in without reconnecting; the stateful session is simply reset.
+
+### UC-20 · Delete File
+
+**Actor:** Uploader of the file or Project Owner · **Precondition:** logged in, member of the file’s project · **Postcondition:** the attachment is no longer listed and its stored file is removed from the server
+
+**Request** — 4 fields, logged in
+
+```
+REQ|<requestId>|DELETE_ATTACHMENT|<fileId>                    (4 fields)
+```
+
+| Field | Rule | Client check | Server code |
+| --- | --- | --- | --- |
+| fileId | Required; ID | From the attachment list; Delete shown only for the uploader and the owner; “Delete \<file name>?” confirmation | 101 · 102 |
+
+**Main flow**
+
+1. *Client* (uploader or owner) presses Delete next to a file, confirms, sends DELETE\_ATTACHMENT.
+2. *Server* checks the request; file exists; sender is a member of its project; sender is the uploader or the project owner; in one transaction deletes the attachment row, then deletes `<fileId>.bin` from the storage folder → `RES|<requestId>|OK|<fileId>`
+3. *Server* → other online members: `EVT|FILE_DELETED|<projectId>|<taskId>|<fileId>|<byUsername>`
+4. *Clients* remove the file from the task’s list (the sender on OK, the others on the event).
+
+**Alternative flows**
+
+- A1 — Someone is downloading that file: their next DOWNLOAD\_CHUNK gets ERROR 405 and their client shows “This file no longer exists” (UC-16 E1).
+- A2 — Two users delete the same file at the same moment: the first one wins; the second gets ERROR 405.
+- A3 — The stored file is already missing from the disk: the row is still deleted and the server logs it; the client sees a normal OK.
+
+**Exception flows**
+
+| # | Situation | Server | Client |
+| --- | --- | --- | --- |
+| E1 | File does not exist (already deleted) | ERROR 405 | “This file no longer exists”, remove it from the list |
+| E2 | Not a member / project gone | ERROR 301 / 402 | Back to project list |
+| E3 | Sender is neither the uploader nor the owner | ERROR 305 | “Only the uploader or the owner can delete this file” (cannot happen from the UI) |
+| E4 | Database failure | Rollback, ERROR 900; nothing deleted | “Server error, please try again” |
+
+**Protocol design note:** deleting is permanent, so the client asks for confirmation and the server checks the uploader-or-owner rule again (the hidden button is not a security check). The row is deleted first and the stored file right after: if removing the file from the disk fails, no row points to it any more, so a listed file can never be missing (the same rule as UC-15). FILE\_DELETED keeps every open task view correct without reloading, the mirror of FILE\_ATTACHED.

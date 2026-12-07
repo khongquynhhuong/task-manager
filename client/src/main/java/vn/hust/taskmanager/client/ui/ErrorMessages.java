@@ -35,6 +35,7 @@ public final class ErrorMessages {
             case NOT_PROJECT_OWNER -> "Only the project owner can do this";
             case NOT_ASSIGNEE_OR_OWNER -> "Only the assignee or the owner can do this";
             case TARGET_NOT_PROJECT_MEMBER -> "That user is not a member of this project";
+            case NOT_UPLOADER_OR_OWNER -> "Only the uploader or the owner can delete this file";
             case USER_NOT_FOUND -> "No user with that username";
             case PROJECT_NOT_FOUND -> "Project no longer exists";
             case TASK_NOT_FOUND -> "Task no longer exists";

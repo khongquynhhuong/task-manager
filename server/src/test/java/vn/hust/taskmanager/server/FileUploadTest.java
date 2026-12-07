@@ -285,6 +285,46 @@ class FileUploadTest {
         assertCode(900, req(alice, "DOWNLOAD_CHUNK|" + id + "|0"));
     }
 
+    // ---- UC-20 delete ----
+
+    @Test
+    void uploaderDeletesOwnFile() throws Exception {
+        long id = uploadAll("x.bin", new byte[] {1, 2, 3});                  // uploaded by bob
+        Path stored = dir.resolve("files").resolve(id + ".bin");
+        assertTrue(Files.exists(stored));
+        alice.sent.clear();
+
+        assertEquals("|" + id, ok(req(bob, "DELETE_ATTACHMENT|" + id)));
+        assertFalse(Files.exists(stored));                                   // step 2: removed from disk
+        assertEquals(List.of("EVT|FILE_DELETED|1|1|" + id + "|bob"), alice.sent);   // step 3
+        assertEquals("|0", ok(req(alice, "GET_ATTACHMENTS|1")));             // no longer listed
+        assertCode(405, req(alice, "DOWNLOAD_CHUNK|" + id + "|0"));          // A1: a running download stops
+        assertCode(405, req(bob, "DELETE_ATTACHMENT|" + id));                // E1 / A2: already deleted
+    }
+
+    @Test
+    void ownerDeletesAnyFileOthersCannot() throws Exception {
+        long bobs = uploadAll("b.bin", new byte[] {1});
+        byte[] data = {4, 5};
+        long up = start(alice, "a.bin", data.length);
+        req(alice, "UPLOAD_CHUNK|" + up + "|0|" + chunk(data, 0));
+        long alices = Long.parseLong(ok(req(alice, "UPLOAD_END|" + up + "|" + sha(data))).substring(1));
+
+        assertCode(305, req(bob, "DELETE_ATTACHMENT|" + alices));           // E3: member, not the uploader
+        assertCode(301, req(carol, "DELETE_ATTACHMENT|" + bobs));           // E2: not a member
+        assertCode(102, req(bob, "DELETE_ATTACHMENT|0"));                   // bad ID
+        assertEquals("|" + bobs, ok(req(alice, "DELETE_ATTACHMENT|" + bobs)));     // owner may delete bob's file
+        assertEquals("EVT|FILE_DELETED|1|1|" + bobs + "|alice", bob.sent.get(bob.sent.size() - 1));
+    }
+
+    @Test
+    void fileMissingOnDiskIsStillDeleted() throws Exception {              // A3
+        long id = uploadAll("x.bin", new byte[] {1});
+        Files.delete(dir.resolve("files").resolve(id + ".bin"));
+        assertEquals("|" + id, ok(req(bob, "DELETE_ATTACHMENT|" + id)));
+        assertEquals("|0", ok(req(alice, "GET_ATTACHMENTS|1")));
+    }
+
     @Test
     void leftoverTempFilesAreDeletedAtStart() throws Exception {
         Path tmp = dir.resolve("files").resolve("tmp");

@@ -261,6 +261,11 @@ public class TasksTab extends BorderPane {
                     long id = Long.parseLong(evt.field(1));
                     if (detail != null && detail.taskId() == id) detail.onFileAttached(evt);
                 }
+                // EVT|FILE_DELETED|projectId|taskId|fileId|byUsername (UC-20 step 3)
+                case "FILE_DELETED" -> {
+                    long id = Long.parseLong(evt.field(1));
+                    if (detail != null && detail.taskId() == id) detail.onFileDeleted(evt);
+                }
                 default -> { }
             }
             updateStatus();

@@ -32,6 +32,7 @@ class CommandTest {
         assertEquals(4, Command.UPLOAD_ABORT.fieldCount());
         assertEquals(4, Command.DOWNLOAD_START.fieldCount());
         assertEquals(5, Command.DOWNLOAD_CHUNK.fieldCount());
+        assertEquals(4, Command.DELETE_ATTACHMENT.fieldCount());
         assertEquals(5, Command.SEND_CHAT.fieldCount());
         assertEquals(6, Command.GET_CHAT_HISTORY.fieldCount());
         assertEquals(5, Command.CALL_INVITE.fieldCount());

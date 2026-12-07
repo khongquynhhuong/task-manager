@@ -27,7 +27,7 @@ class ErrorCodeTest {
         for (ErrorCode e : ErrorCode.values()) {
             assertTrue(seen.add(e.code()), "duplicate code " + e.code());
         }
-        assertEquals(30, seen.size()); // section 13 table has 30 rows
+        assertEquals(31, seen.size()); // section 13 table has 31 rows (305 added with UC-20)
     }
 
     @Test

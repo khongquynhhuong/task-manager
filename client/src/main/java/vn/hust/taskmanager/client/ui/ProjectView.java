@@ -112,7 +112,8 @@ public class ProjectView extends BorderPane {
         switch (evt.head()) {
             case "MEMBER_JOINED" -> members.onMemberJoined(evt);
             // UC-09, UC-10 step 4; the Gantt chart redraws from the same task list (UC-11 step 4)
-            case "TASK_CREATED", "TASK_ASSIGNED", "TASK_STATUS_CHANGED", "COMMENT_ADDED", "FILE_ATTACHED" ->
+            case "TASK_CREATED", "TASK_ASSIGNED", "TASK_STATUS_CHANGED", "COMMENT_ADDED", "FILE_ATTACHED",
+                 "FILE_DELETED" ->
                     tasks.onEvent(evt);
             case "CHAT_MESSAGE" -> {
                 if (chat.onChatMessage(evt) && !chatTab.isSelected()) {

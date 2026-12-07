@@ -7,7 +7,7 @@
  * TaskHandler     CREATE_TASK, ASSIGN_TASK, GET_TASKS             (STEP 11)
  *                 UPDATE_TASK_STATUS                              (STEP 13)
  * CommentHandler  GET_TASK_DESCRIPTION, GET_COMMENTS, ADD_COMMENT, GET_ATTACHMENTS (STEP 13)
- * FileHandler     UPLOAD_*, DOWNLOAD_*                            (STEP 14, 15)
+ * FileHandler     UPLOAD_*, DOWNLOAD_*, DELETE_ATTACHMENT         (STEP 14, 15, UC-20)
  * ChatHandler     SEND_CHAT, GET_CHAT_HISTORY                     (STEP 16)
  * CallHandler     CALL_INVITE, CALL_RESPOND, CALL_END, CALL_MEDIA_STATE (STEP 17)
  * </pre>

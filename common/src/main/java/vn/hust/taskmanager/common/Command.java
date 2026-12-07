@@ -86,6 +86,8 @@ public enum Command {
     DOWNLOAD_CHUNK(State.LOGGED_IN,
             id("fileId"),
             integer("chunkIndex", 0, Long.MAX_VALUE)),
+    DELETE_ATTACHMENT(State.LOGGED_IN,               // UC-20 Delete File
+            id("fileId")),
 
     // UC-17..18 chat & calls
     SEND_CHAT(State.LOGGED_IN,

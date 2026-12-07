@@ -14,7 +14,9 @@ import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
@@ -46,8 +48,10 @@ import vn.hust.taskmanager.common.Validators;
  *    GET_TASK_DESCRIPTION, GET_COMMENTS and GET_ATTACHMENTS (three separate requests)
  *  - UC-13 Update task status: dropdown, enabled only for the assignee and the owner
  *  - UC-14 Add comment, kept live by EVT|COMMENT_ADDED
- *  - UC-15 Attach file (STEP 14): file chooser, upload on a background thread with a progress bar
- *    and Cancel; FILE_ATTACHED from other members adds their files live
+ *  - UC-15 Attach file (STEP 14): Select file -> (optional) Open to check it locally -> Attach;
+ *    upload on a background thread with a progress bar and Cancel; FILE_ATTACHED from other
+ *    members adds their files live
+ *  - UC-20 Delete file: Delete (uploader or owner) after a confirmation; FILE_DELETED removes it live
  *  - UC-16 Download file (STEP 15): Download button on each file, save dialog, progress bar,
  *    Cancel; a download cut by a lost connection resumes after the reconnect (missing chunks only)
  */
@@ -93,7 +97,11 @@ public class TaskDetailView extends VBox {
     protected final HBox fileActions = new HBox(8);
 
     // ---- upload (UC-15, STEP 14)
-    private final Button attach = new Button("Attach file");
+    private final Button selectFile = new Button("Select file...");
+    private final Label selectedName = new Label("No file selected");
+    private final Button openFile = new Button("Open");
+    private final Button attach = new Button("Attach");
+    private Path selected;                      // picked and checked, not sent yet (step 1)
     private final ProgressBar uploadBar = new ProgressBar(0);
     private final Button cancelUpload = new Button("Cancel");
     private final Button retryUpload = new Button("Retry upload");
@@ -406,9 +414,21 @@ public class TaskDetailView extends VBox {
         fileStatus.getStyleClass().add("muted");
         fileStatus.setWrapText(true);
         fileActions.setAlignment(Pos.CENTER_LEFT);
+        // step 1 split in three: pick a file, optionally open it locally to check it, then Attach
+        selectFile.setOnAction(e -> chooseFile());
+        selectFile.setMinWidth(Region.USE_PREF_SIZE);
+        selectedName.getStyleClass().add("muted");
+        selectedName.setMinWidth(0);
+        openFile.setOnAction(e -> openSelected());
+        openFile.setMinWidth(Region.USE_PREF_SIZE);
         attach.getStyleClass().add("primary");
-        attach.setOnAction(e -> chooseFile());
+        attach.setOnAction(e -> {
+            if (selected != null) upload(selected);
+        });
         attach.setMinWidth(Region.USE_PREF_SIZE);
+        setSelected(null);
+        HBox selectRow = new HBox(8, selectFile, selectedName, openFile, attach);
+        selectRow.setAlignment(Pos.CENTER_LEFT);
         uploadBar.setPrefWidth(160);
         cancelUpload.setOnAction(e -> cancelRequested = true);           // A1: UPLOAD_ABORT before the next chunk
         retryUpload.setOnAction(e -> {
@@ -418,7 +438,7 @@ public class TaskDetailView extends VBox {
             n.setVisible(false);
             n.managedProperty().bind(n.visibleProperty());
         }
-        fileActions.getChildren().addAll(attach, uploadBar, cancelUpload, retryUpload, fileRetry, fileStatus);
+        fileActions.getChildren().addAll(uploadBar, cancelUpload, retryUpload, fileRetry, fileStatus);
 
         downloadBar.setPrefWidth(160);
         cancelDownload.setOnAction(e -> cancelDownloadRequested = true);    // A2: stop asking, delete the temp file
@@ -432,7 +452,7 @@ public class TaskDetailView extends VBox {
             n.setVisible(false);
             n.managedProperty().bind(n.visibleProperty());
         }
-        VBox card = new VBox(10, header, fileList, fileActions, downloadActions);
+        VBox card = new VBox(10, header, fileList, selectRow, fileActions, downloadActions);
         card.getStyleClass().add("card");
         return card;
     }
@@ -457,11 +477,35 @@ public class TaskDetailView extends VBox {
 
     // ---------------------------------------------------------------- upload, UC-15 (STEP 14)
 
+    /** Step 1a: pick a file. The client checks (name, 1 byte .. 10 MB) run now, before Attach. */
     private void chooseFile() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Attach a file to \"" + task.title() + "\" (max 10 MB)");
+        chooser.setTitle("Select a file for \"" + task.title() + "\" (max 10 MB)");
         File f = chooser.showOpenDialog(getScene() == null ? null : getScene().getWindow());
-        if (f != null) upload(f.toPath());
+        if (f == null) return;
+        try {
+            FileTransfer.checkUpload(f.getName(), f.length());           // picker refuses > 10 MB (E1), empty (E2)
+        } catch (TransferException e) {
+            setSelected(null);
+            setResult(fileStatus, false, e.getMessage());
+            return;
+        }
+        setSelected(f.toPath());
+        fileStatus.setText("");
+    }
+
+    /** Shows the picked file; Open and Attach work only when there is one. */
+    private void setSelected(Path file) {
+        selected = file;
+        selectedName.setText(file == null ? "No file selected"
+                : file.getFileName() + " (" + AttachmentItem.humanSize(file.toFile().length()) + ")");
+        openFile.setDisable(file == null);
+        attach.setDisable(file == null);
+    }
+
+    /** Step 1b: open the picked file with the computer's default app. Local only: nothing is sent. */
+    private void openSelected() {
+        if (selected != null) app.getHostServices().showDocument(selected.toUri().toString());
     }
 
     /** Steps 1-8 on a background thread; the screen is only touched through Platform.runLater. */
@@ -482,6 +526,7 @@ public class TaskDetailView extends VBox {
         lastUpload = file;
         cancelRequested = false;
         attach.setDisable(true);
+        selectFile.setDisable(true);
         uploadBar.setProgress(0);
         uploadBar.setVisible(true);
         cancelUpload.setVisible(true);
@@ -515,12 +560,14 @@ public class TaskDetailView extends VBox {
     /** failCode 0 with detail null = success, -1 = cancelled, otherwise the server code (0 = no code). */
     private void uploadFinished(String name, int failCode, String detail) {
         app.uploadFinished();
-        attach.setDisable(false);
+        selectFile.setDisable(false);
+        attach.setDisable(selected == null);
         uploadBar.setVisible(false);
         cancelUpload.setVisible(false);
         if (failCode == 0 && detail == null) {
             setResult(fileStatus, true, "Uploaded " + name);
             lastUpload = null;
+            setSelected(null);                                            // ready for the next file
             loadAttachments();                                            // step 8: the file is listed
             return;
         }
@@ -655,6 +702,42 @@ public class TaskDetailView extends VBox {
         }
     }
 
+    // ---------------------------------------------------------------- delete, UC-20
+
+    /** Steps 1-4: confirm, DELETE_ATTACHMENT, remove the row on OK. */
+    private void deleteFile(AttachmentItem f, Button button) {
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Delete \"" + f.name() + "\"? This cannot be undone.", ButtonType.OK, ButtonType.CANCEL);
+        confirm.setHeaderText(null);
+        if (getScene() != null) confirm.initOwner(getScene().getWindow());
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        app.call(Command.DELETE_ATTACHMENT, button, res -> {
+            removeFile(f.id());
+            setResult(fileStatus, true, "Deleted " + f.name());
+        }, fail -> {
+            switch (fail.code()) {
+                case 405 -> {                                                    // E1, A2
+                    removeFile(f.id());
+                    setResult(fileStatus, false, "This file no longer exists");
+                }
+                case 301, 402 -> {                                               // E2
+                    app.showProjects();
+                    app.showInfo(fail.text());
+                }
+                default -> setResult(fileStatus, false, fail.text());           // E3 305, E4 900
+            }
+        }, Long.toString(f.id()));
+    }
+
+    private void removeFile(long fileId) {
+        fileList.getItems().removeIf(x -> x.id() == fileId);
+    }
+
+    /** EVT|FILE_DELETED|projectId|taskId|fileId|byUsername for this task (UC-20 step 4). */
+    void onFileDeleted(Message evt) {
+        removeFile(Long.parseLong(evt.field(2)));
+    }
+
     // ---------------------------------------------------------------- shared
 
     /** UC-12 exceptions: E1 403 task gone, E2 301 back to the project list, E3 900 Retry. */
@@ -741,12 +824,20 @@ public class TaskDetailView extends VBox {
         }
     }
 
-    /** Buttons at the end of a file row: Download (UC-16), one download at a time. */
+    /**
+     * Buttons at the end of a file row: Download (UC-16), one download at a time;
+     * Delete (UC-20) only for the uploader and the owner (the server still checks: 305).
+     */
     protected List<javafx.scene.Node> fileButtons(AttachmentItem f) {
         Button download = new Button("Download");
         download.setMinWidth(Region.USE_PREF_SIZE);
         download.disableProperty().bind(downloading);
         download.setOnAction(e -> chooseSaveFile(f));
-        return List.of(download);
+        if (!owner && !f.uploader().equals(app.username())) return List.of(download);
+        Button delete = new Button("Delete");
+        delete.getStyleClass().add("danger");
+        delete.setMinWidth(Region.USE_PREF_SIZE);
+        delete.setOnAction(e -> deleteFile(f, delete));
+        return List.of(download, delete);
     }
 }
