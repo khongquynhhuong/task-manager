@@ -234,9 +234,10 @@ public class ClientApp extends Application implements Heartbeat.Owner {
             if (c != conn) return;                         // an old connection we already replaced
             if (username != null && !sessionReplaced) {
                 heartbeat.connectionLost();                // logged in: reconnect (UC-03 E1)
-            } else if (username == null) {
-                Platform.runLater(() -> showInfo("Connection to the server closed"));
             }
+            // Not logged in (Register / Log in screen): nothing to show. The server closes a
+            // connection after 45 s without a message (UC-03 E2) and there is no PING before login,
+            // so this is normal; the next Register / Log in opens a new connection (ensureConnected).
         });
         c.connect(host, port);
         return c;
@@ -290,6 +291,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         this.sessionReplaced = false;
         conn.setUser(username); // our log lines show the username too
         heartbeat.start();      // UC-02 step 5: PING every 15 s
+        showInfo("");           // clear any old status text from before the login
         showProjects();
     }
 
