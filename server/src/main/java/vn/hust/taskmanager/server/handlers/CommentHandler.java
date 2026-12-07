@@ -16,10 +16,10 @@ import vn.hust.taskmanager.server.Session;
 import vn.hust.taskmanager.server.db.Database;
 
 /**
- * UC-12 GET_COMMENTS, GET_ATTACHMENTS and UC-14 ADD_COMMENT (STEP 13).
+ * UC-12 GET_TASK_DESCRIPTION, GET_COMMENTS, GET_ATTACHMENTS and UC-14 ADD_COMMENT (STEP 13).
  * Every command names a task: 403 if it does not exist, then 301 if the sender is not a member
- * of its project (Access.requireTaskMember). Comments and files are separate requests so the
- * task opens fast and each list can be refreshed on its own (UC-12 design note).
+ * of its project (Access.requireTaskMember). Description, comments and files are separate requests
+ * so the task opens fast and each part can be refreshed on its own (UC-12 design note).
  */
 public final class CommentHandler {
     private final Database db;
@@ -31,12 +31,29 @@ public final class CommentHandler {
     }
 
     public void registerAll(Dispatcher dispatcher) {
+        dispatcher.register(Command.GET_TASK_DESCRIPTION, this::getDescription);
         dispatcher.register(Command.GET_COMMENTS, this::getComments);
         dispatcher.register(Command.ADD_COMMENT, this::addComment);
         dispatcher.register(Command.GET_ATTACHMENTS, this::getAttachments);
     }
 
     // ---- UC-12 ----
+
+    /** REQ|id|GET_TASK_DESCRIPTION|taskId -> RES|id|OK|b64 description  (empty field if none, A1) */
+    List<String> getDescription(Session session, Message request) throws ProtocolException {
+        long taskId = Long.parseLong(request.field(0));
+        String description = db.inTransaction(c -> {
+            Access.requireTaskMember(c, taskId, session.userId());                 // E1 403, E2 301
+            try (PreparedStatement ps = c.prepareStatement("SELECT description FROM tasks WHERE id = ?")) {
+                ps.setLong(1, taskId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();                                                      // exists: checked above
+                    return rs.getString(1);
+                }
+            }
+        });
+        return List.of(description.isEmpty() ? "" : Base64Url.encodeText(description));
+    }
 
     /** REQ|id|GET_COMMENTS|taskId -> RES|id|OK|count|commentId,authorUsername,b64 content,timestamp|...  (oldest first) */
     List<String> getComments(Session session, Message request) throws ProtocolException {
