@@ -128,7 +128,7 @@ public class CallWindow extends VBox {
         }, fail -> {
             if (fail.code() == 402 || fail.code() == 301) {        // E5: back to the project list
                 app.showProjects();
-                app.showInfo(fail.text());
+                app.showError(fail.text());
             }
             w.finishIfOpen(switch (fail.code()) {
                 case 504 -> callee + " is offline";                // E1

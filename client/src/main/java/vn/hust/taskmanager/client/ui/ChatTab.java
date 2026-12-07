@@ -172,7 +172,7 @@ public class ChatTab extends VBox {
     private void onHistoryFail(ErrorMessages.Failure fail) {
         if (fail.code() == 402 || fail.code() == 301) {             // E3: back to the project list
             app.showProjects();
-            app.showInfo(fail.text());
+            app.showError(fail.text());
             return;
         }
         status.setText(fail.text());
@@ -213,7 +213,7 @@ public class ChatTab extends VBox {
             pending.remove(line);
             if (fail.code() == 402 || fail.code() == 301) {         // E3
                 app.showProjects();
-                app.showInfo(fail.text());
+                app.showError(fail.text());
                 return;
             }
             if (fail.code() == 102) status.setText("Message is too long"); // E2

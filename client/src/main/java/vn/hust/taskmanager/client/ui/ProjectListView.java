@@ -248,7 +248,7 @@ public class ProjectListView extends BorderPane {
             decline.setDisable(false);
             if (fail.code() == 404) {                         // E1: no longer valid -> remove it
                 app.invitations().remove(inv);
-                app.showInfo("This invitation is no longer valid");
+                app.showError("This invitation is no longer valid");
             } else {
                 result.setText(fail.text());                  // E4: invitation kept
             }

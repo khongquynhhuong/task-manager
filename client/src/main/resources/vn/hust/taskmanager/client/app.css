@@ -218,3 +218,7 @@
 
 /* ---------- task details (STEP 13) ---------- */
 .badge.new-comments { -fx-background-color: #fff1d6; -fx-text-fill: #9a6400; }
+
+/* status bar: errors in red; "x" closes the line */
+.top-bar .status-text.status-error { -fx-text-fill: #ff8a8a; }
+.top-bar .button.status-close { -fx-padding: 0 6 0 6; -fx-border-color: transparent; }

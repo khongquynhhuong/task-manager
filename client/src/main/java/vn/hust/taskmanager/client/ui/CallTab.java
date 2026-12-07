@@ -86,7 +86,7 @@ public class CallTab extends VBox {
         app.call(Command.GET_MEMBERS, null, this::showMembers, fail -> {
             if (fail.code() == 402 || fail.code() == 301) {   // UC-06 E1, E2: back to the project list
                 app.showProjects();
-                app.showInfo(fail.text());
+                app.showError(fail.text());
                 return;
             }
             status.setText(fail.text());

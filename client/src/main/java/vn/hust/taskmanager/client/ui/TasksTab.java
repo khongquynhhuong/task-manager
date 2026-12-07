@@ -178,7 +178,7 @@ public class TasksTab extends BorderPane {
         if (detail == null) return;      // several requests of the same task can fail with 403
         closeDetail();
         reload();
-        app.showInfo("This task no longer exists");
+        app.showError("This task no longer exists");
     }
 
     /** When the project opens and after a reconnect: the list and the open task. */
@@ -196,7 +196,7 @@ public class TasksTab extends BorderPane {
         app.call(Command.GET_TASKS, null, this::showTasks, fail -> {
             if (fail.code() == 402 || fail.code() == 301) {      // UC-11 E1, E2: back to the project list
                 app.showProjects();
-                app.showInfo(fail.text());
+                app.showError(fail.text());
                 return;
             }
             status.setText(fail.text());                         // E4
@@ -371,7 +371,7 @@ public class TasksTab extends BorderPane {
         }, fail -> {
             if (fail.code() == 402) {                                    // E3
                 app.showProjects();
-                app.showInfo("Project no longer exists");
+                app.showError("Project no longer exists");
                 return;
             }
             setResult(createResult, false, switch (fail.code()) {       // the form is kept (E5)

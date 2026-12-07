@@ -3,10 +3,12 @@ package vn.hust.taskmanager.client;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import javafx.animation.PauseTransition;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -19,6 +21,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import vn.hust.taskmanager.client.net.Connection;
 import vn.hust.taskmanager.client.net.Heartbeat;
 import vn.hust.taskmanager.client.ui.CallWindow;
@@ -53,6 +56,12 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     private Stage stage;
     private final BorderPane root = new BorderPane();
     private final Label status = new Label();
+    /** INFO hides by itself, ERROR stays until dismissed, CONNECTION stays until the state changes. */
+    private enum StatusKind { INFO, ERROR, CONNECTION }
+    private StatusKind statusKind = StatusKind.INFO;
+    /** Clears an INFO notice from the status bar after a few seconds. */
+    private final PauseTransition statusTimer = new PauseTransition(Duration.seconds(4));
+    private final Button statusClose = new Button("\u00D7");   // "x": dismiss the status line
     private final Button retryButton = new Button("Retry");
     private final Label userLabel = new Label();
     private final Button logoutButton = new Button("Log out");
@@ -93,6 +102,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         brand.getStyleClass().add("brand");
         status.getStyleClass().add("status-text");
         status.setMinWidth(0);                  // long text ends with "..." instead of pushing the bar
+        statusTimer.setOnFinished(e -> clearStatus());
+        statusClose.getStyleClass().addAll("flat", "status-close");
+        statusClose.setOnAction(e -> clearStatus());
+        statusClose.visibleProperty().bind(status.textProperty().isNotEmpty());
+        statusClose.managedProperty().bind(statusClose.visibleProperty());
         userLabel.getStyleClass().add("user-label");
         logoutButton.getStyleClass().add("flat");
         logoutButton.setOnAction(e -> logout());
@@ -100,10 +114,14 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         logoutButton.managedProperty().bind(logoutButton.visibleProperty());
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox top = new HBox(12, brand, status, retryButton, spacer, userLabel, logoutButton);
+        HBox top = new HBox(12, brand, status, statusClose, retryButton, spacer, userLabel, logoutButton);
         top.getStyleClass().add("top-bar");
         root.setTop(top);
         root.getStyleClass().add("app-root");
+        // the user's next action (any button) dismisses an old error; runs before the button's own handler
+        root.addEventFilter(ActionEvent.ACTION, e -> {
+            if (statusKind == StatusKind.ERROR && e.getTarget() != statusClose) clearStatus();
+        });
 
         // narrow window: hide the "Name @user" label so the Log out button always stays visible
         userLabel.visibleProperty().bind(root.widthProperty().greaterThan(640));
@@ -147,7 +165,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
                 new LoginView(this, serverAddress, info));
         center.setPadding(new Insets(16));
         setScreen(center);
-        showInfo("");
+        clearStatus();
     }
 
     public void showProjects() {
@@ -185,11 +203,35 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         scroll.setFitToHeight(true);
         scroll.getStyleClass().add("screen-scroll");
         root.setCenter(scroll);
+        if (statusKind != StatusKind.CONNECTION) clearStatus();   // a new screen starts clean
     }
 
-    /** One line in the status bar (empty = hide). UI thread only. */
+    /** Info notice (events, "Reconnected"): hides after 4 s or on a new screen. UI thread only. */
     public void showInfo(String text) {
+        setStatus(text, StatusKind.INFO);
+    }
+
+    /** A failed action: stays until the user clicks x, does the next action or changes screen. UI thread only. */
+    public void showError(String text) {
+        setStatus(text, StatusKind.ERROR);
+    }
+
+    /** Connection state ("Reconnecting..."): stays until the next connection state replaces it. */
+    private void showConnectionStatus(String text) {
+        setStatus(text, StatusKind.CONNECTION);
+    }
+
+    private void clearStatus() {
+        setStatus("", StatusKind.INFO);
+    }
+
+    private void setStatus(String text, StatusKind kind) {
+        statusTimer.stop();
+        statusKind = kind;
         status.setText(text == null ? "" : text);
+        status.getStyleClass().remove("status-error");
+        if (kind == StatusKind.ERROR) status.getStyleClass().add("status-error");
+        if (kind == StatusKind.INFO && !status.getText().isEmpty()) statusTimer.playFromStart();
     }
 
     // ---------------------------------------------------------------- connection
@@ -295,7 +337,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         this.sessionReplaced = false;
         conn.setUser(username); // our log lines show the username too
         heartbeat.start();      // UC-02 step 5: PING every 15 s
-        showInfo("");           // clear any old status text from before the login
+        clearStatus();          // clear any old status text from before the login
         showProjects();
     }
 
@@ -348,7 +390,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     /** Call button in the Members tab. One call at a time (the server also answers 506). */
     public void startCall(long projectId, String callee) {
         if (call != null) {
-            showInfo("End your current call first");
+            showError("End your current call first");
             return;
         }
         call = CallWindow.outgoing(this, projectId, callee);
@@ -398,7 +440,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     public void onConnectionLost() {
         WireLog.socket("connection lost -> reconnecting every 3 s, max 10 times");
         Platform.runLater(() -> {
-            showInfo("Reconnecting...");
+            showConnectionStatus("Reconnecting...");
             if (call != null) call.finish("Connection to the server lost"); // server ends it too (E10)
         });
     }
@@ -415,7 +457,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     @Override
     public void onReconnectFailed() {
         Platform.runLater(() -> {
-            showInfo("Cannot reach the server");
+            showConnectionStatus("Cannot reach the server");
             retryButton.setVisible(true);
         });
     }

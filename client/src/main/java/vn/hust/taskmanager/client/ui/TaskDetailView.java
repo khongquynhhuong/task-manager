@@ -231,7 +231,7 @@ public class TaskDetailView extends VBox {
                 case 403 -> parent.taskGone();                              // E3
                 case 301, 402 -> {                                          // E4: back to the project list
                     app.showProjects();
-                    app.showInfo(fail.text());
+                    app.showError(fail.text());
                 }
                 default -> {
                     show(task);                                             // dropdown reset (E1, E6)
@@ -376,7 +376,7 @@ public class TaskDetailView extends VBox {
                 case 403 -> parent.taskGone();                              // E3
                 case 301, 402 -> {                                          // E4
                     app.showProjects();
-                    app.showInfo(fail.text());
+                    app.showError(fail.text());
                 }
                 default -> {
                     if (fail.code() == 102) commentStatus.setText("Comment is too long");  // E2
@@ -593,7 +593,7 @@ public class TaskDetailView extends VBox {
         }
         if (failCode == 301 || failCode == 402) {
             app.showProjects();
-            app.showInfo(ErrorMessages.text(failCode));
+            app.showError(ErrorMessages.text(failCode));
             return;
         }
         setResult(fileStatus, false, switch (failCode) {
@@ -708,7 +708,7 @@ public class TaskDetailView extends VBox {
             }
             case 301, 402 -> {                                                                   // E2
                 app.showProjects();
-                app.showInfo(ErrorMessages.text(failCode));
+                app.showError(ErrorMessages.text(failCode));
             }
             case 602 -> setResult(downloadStatus, false, "Download error (bad chunk index): " + detail); // E3
             case 900 -> setResult(downloadStatus, false, "Server error, please try again");      // E4
@@ -753,7 +753,7 @@ public class TaskDetailView extends VBox {
                 }
                 case 301, 402 -> {                                               // E2
                     app.showProjects();
-                    app.showInfo(fail.text());
+                    app.showError(fail.text());
                 }
                 default -> setResult(fileStatus, false, fail.text());           // E3 305, E4 900
             }
@@ -777,7 +777,7 @@ public class TaskDetailView extends VBox {
             case 403 -> parent.taskGone();
             case 301, 402 -> {
                 app.showProjects();
-                app.showInfo(fail.text());
+                app.showError(fail.text());
             }
             default -> {
                 status.setText(fail.text());
