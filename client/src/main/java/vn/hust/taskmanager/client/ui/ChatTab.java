@@ -10,9 +10,12 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.Priority;
@@ -30,6 +33,8 @@ import vn.hust.taskmanager.common.Validators;
  * shown oldest at the top); live messages arrive as EVT|CHAT_MESSAGE.
  * Sent messages are kept in a TreeMap by messageId, so duplicates (A4) are dropped and all
  * clients show the same order (E5). Own messages waiting for their RES are listed below them.
+ * The messages sit in a VBox inside a ScrollPane (pixel scrolling, smooth on a trackpad);
+ * a ListView guesses row heights, so bubbles of different heights made it jump.
  */
 public class ChatTab extends VBox {
     private static final int PAGE = 50;
@@ -45,8 +50,10 @@ public class ChatTab extends VBox {
     private final long projectId;
     private final TreeMap<Long, ChatLine> sent = new TreeMap<>(); // by messageId (server order)
     private final List<ChatLine> pending = new ArrayList<>();     // our SENDING / FAILED lines
-    private final ListView<ChatLine> list = new ListView<>();
-    private final Button older = new Button("Load older messages");
+    private final VBox lines = new VBox(6);                       // one row per ChatLine
+    private final ScrollPane scroll = new ScrollPane(lines);
+    private boolean hasOlder;      // last page was full (50) -> the server may have older messages
+    private boolean loadingOlder;  // one A1 request at a time
     private final Label status = new Label();
     private final TextArea input = new TextArea();
     private final Label counter = new Label("0/2000");
@@ -58,68 +65,37 @@ public class ChatTab extends VBox {
         setSpacing(10);
         setPadding(new Insets(16));
 
-        list.setPlaceholder(new Label("No messages yet - say hello"));
-        list.getStyleClass().add("chat-list");
-        list.setCellFactory(v -> new ListCell<>() {
-            @Override
-            protected void updateItem(ChatLine m, boolean empty) {
-                super.updateItem(m, empty);
-                setText(null);
-                if (empty || m == null) {
-                    setGraphic(null);
-                    return;
-                }
-                boolean mine = m.sender().equals(app.username());
-                String time = m.state() == State.SENT ? TIME.format(Instant.ofEpochMilli(m.timestamp())) : "";
-                String meta = switch (m.state()) {
-                    case SENT -> (mine ? "" : m.sender() + "  ·  ") + time;
-                    case SENDING -> "sending...";                          // main flow step 1: greyed
-                    case FAILED -> "not sent - click to retry";            // E4 / E6
-                };
-                Label bubble = new Label(m.content());
-                bubble.setWrapText(true);
-                bubble.maxWidthProperty().bind(list.widthProperty().multiply(0.65));
-                bubble.getStyleClass().addAll("bubble", mine ? "bubble-me" : "bubble-other");
-                if (m.state() == State.SENDING) bubble.getStyleClass().add("bubble-sending");
-                if (m.state() == State.FAILED) bubble.getStyleClass().setAll("label", "bubble", "bubble-failed");
-                Label info = new Label(meta);
-                info.getStyleClass().add("bubble-meta");
-                VBox box = new VBox(2, bubble, info);
-                box.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
-                box.setFillWidth(false);
-                HBox row = new HBox(box);
-                row.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT); // own messages on the right
-                row.setMaxWidth(Double.MAX_VALUE);
-                setGraphic(row);
-                setPrefWidth(0);
-            }
-        });
-        list.setOnMouseClicked(e -> {                                   // E4 / E6: click to retry
-            ChatLine m = list.getSelectionModel().getSelectedItem();
-            if (m != null && m.state() == State.FAILED) {
-                pending.remove(m);
-                deliver(m.content());
-            }
-        });
-        VBox.setVgrow(list, Priority.ALWAYS);
-        list.setMinHeight(80); // the page scrolls before the message list disappears
+        lines.setPadding(new Insets(8));
+        lines.setFillWidth(true);
+        scroll.setFitToWidth(true);                                     // rows follow the width; only vertical scroll
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("chat-scroll");
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        scroll.setMinHeight(80); // the page scrolls before the message list disappears
 
-        older.setOnAction(e -> loadOlder());
-        older.setVisible(false);
-        older.managedProperty().bind(older.visibleProperty());
+        // A1: scrolling up at the top of the list loads the page before the oldest message shown.
+        // Only user input triggers it (wheel / trackpad, or releasing the dragged scroll bar).
+        scroll.addEventFilter(ScrollEvent.SCROLL, e -> {
+            if (e.getDeltaY() > 0 && atTop()) loadOlder();
+        });
+        scroll.addEventFilter(MouseEvent.MOUSE_RELEASED, e -> {
+            if (atTop()) loadOlder();
+        });
 
         input.setPrefRowCount(2);
         input.setWrapText(true);
-        input.setPromptText("Message (Ctrl/Cmd+Enter to send)");
+        input.setPromptText("Message (Enter to send, Shift+Enter for a new line)");
         send.setDisable(true);                                          // E1: disabled when empty
         input.textProperty().addListener((o, a, b) -> {
             counter.setText(b.trim().length() + "/2000");
             send.setDisable(b.trim().isEmpty());
         });
-        input.setOnKeyPressed(e -> {
-            if (e.isShortcutDown() && e.getCode() == javafx.scene.input.KeyCode.ENTER && !send.isDisable()) {
-                sendInput();
-            }
+        // a filter runs before the TextArea's own handler, so consume() stops it inserting the newline
+        input.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() != KeyCode.ENTER) return;
+            e.consume();
+            if (e.isShiftDown()) input.replaceSelection("\n");          // Shift+Enter: new line (LF)
+            else if (!send.isDisable()) sendInput();                    // Enter: send
         });
         send.setOnAction(e -> sendInput());
         send.getStyleClass().add("primary");
@@ -130,7 +106,7 @@ public class ChatTab extends VBox {
         status.getStyleClass().add("muted");
         HBox.setHgrow(input, Priority.ALWAYS);
 
-        getChildren().addAll(new HBox(8, older, status), list, new HBox(8, input, new VBox(4, send, counter)));
+        getChildren().addAll(status, scroll, new HBox(8, input, new VBox(4, send, counter)));
     }
 
     // ---------------------------------------------------------------- history
@@ -142,28 +118,41 @@ public class ChatTab extends VBox {
                 Long.toString(projectId), "0", Integer.toString(PAGE));
     }
 
-    /** A1: the page before the oldest message shown. */
+    /** A1: the page before the oldest message shown (beforeMessageId = smallest id we have). */
     private void loadOlder() {
-        if (sent.isEmpty()) return;
-        status.setText("Loading...");
-        app.call(Command.GET_CHAT_HISTORY, older, res -> showPage(res, false), this::onHistoryFail,
-                Long.toString(projectId), Long.toString(sent.firstKey()), Integer.toString(PAGE));
+        if (!hasOlder || loadingOlder || sent.isEmpty()) return;
+        loadingOlder = true;
+        status.setText("Loading older messages...");
+        app.call(Command.GET_CHAT_HISTORY, null, res -> {
+            loadingOlder = false;
+            showPage(res, false);
+        }, fail -> {
+            loadingOlder = false;
+            onHistoryFail(fail);
+        }, Long.toString(projectId), Long.toString(sent.firstKey()), Integer.toString(PAGE));
+    }
+
+    /** True when the first message is in view (or everything fits without scrolling). */
+    private boolean atTop() {
+        return scroll.getVvalue() <= scroll.getVmin()
+                || lines.getHeight() <= scroll.getViewportBounds().getHeight();
     }
 
     private void showPage(Message res, boolean newest) {
         try {
             List<List<String>> rows = ResponseReader.items(res, 4); // messageId,sender,b64 content,timestamp
-            double scrollBack = list.getItems().size();
+            double oldTop = topOffset();      // pixels above the view, to keep the reader in place (A1)
+            double oldHeight = lines.getHeight();
             for (List<String> f : rows) {
                 long id = ResponseReader.number(f.get(0));
                 sent.putIfAbsent(id, new ChatLine(id, f.get(1), Base64Url.decodeText(f.get(2)),
                         ResponseReader.number(f.get(3)), State.SENT)); // A4: same id kept once
             }
-            older.setVisible(rows.size() == PAGE);                  // fewer than 50 -> no more history
+            hasOlder = rows.size() == PAGE;                         // fewer than 50 -> no more history
             status.setText(rows.size() < PAGE && !newest ? "No older messages" : "");
             refresh();
-            if (newest) list.scrollTo(list.getItems().size() - 1);
-            else list.scrollTo((int) Math.max(0, list.getItems().size() - scrollBack - 1));
+            if (newest) scrollToBottom();
+            else keepPosition(oldTop + (lines.getHeight() - oldHeight)); // older rows were added above
         } catch (ResponseReader.UnexpectedResponseException | ProtocolException e) {
             status.setText("Unexpected server response");
         }
@@ -198,7 +187,7 @@ public class ChatTab extends VBox {
         ChatLine line = new ChatLine(0, app.username(), text, 0, State.SENDING);
         pending.add(line);
         refresh();
-        list.scrollTo(list.getItems().size() - 1);
+        scrollToBottom();
         app.call(Command.SEND_CHAT, null, res -> {
             pending.remove(line);
             try {
@@ -240,7 +229,7 @@ public class ChatTab extends VBox {
             sent.put(id, new ChatLine(id, evt.field(2), Base64Url.decodeText(evt.field(3)),
                     Long.parseLong(evt.field(4)), State.SENT));
             refresh();
-            list.scrollTo(list.getItems().size() - 1);
+            scrollToBottom();
             return true;
         } catch (RuntimeException | ProtocolException e) {
             status.setText("Unexpected event from the server");
@@ -248,9 +237,66 @@ public class ChatTab extends VBox {
         }
     }
 
+    // ---------------------------------------------------------------- view
+
+    /** Rebuilds the rows: ascending messageId (oldest at the top), then our pending lines. */
     private void refresh() {
-        List<ChatLine> all = new ArrayList<>(sent.values()); // ascending messageId = oldest at the top
+        List<ChatLine> all = new ArrayList<>(sent.values());
         all.addAll(pending);
-        list.getItems().setAll(all);
+        if (all.isEmpty()) {
+            Label empty = new Label("No messages yet - say hello");
+            empty.getStyleClass().add("muted");
+            lines.getChildren().setAll(empty);
+        } else {
+            lines.getChildren().setAll(all.stream().map(this::row).toList());
+        }
+        scroll.applyCss();
+        scroll.layout();                     // heights are known now, so the scroll math below is exact
+    }
+
+    private HBox row(ChatLine m) {
+        boolean mine = m.sender().equals(app.username());
+        String time = m.state() == State.SENT ? TIME.format(Instant.ofEpochMilli(m.timestamp())) : "";
+        String meta = switch (m.state()) {
+            case SENT -> (mine ? "" : m.sender() + "  ·  ") + time;
+            case SENDING -> "sending...";                          // main flow step 1: greyed
+            case FAILED -> "not sent - click to retry";            // E4 / E6
+        };
+        Label bubble = new Label(m.content());
+        bubble.setWrapText(true);
+        bubble.maxWidthProperty().bind(scroll.widthProperty().multiply(0.65));
+        bubble.getStyleClass().addAll("bubble", mine ? "bubble-me" : "bubble-other");
+        if (m.state() == State.SENDING) bubble.getStyleClass().add("bubble-sending");
+        if (m.state() == State.FAILED) {
+            bubble.getStyleClass().setAll("label", "bubble", "bubble-failed");
+            bubble.setOnMouseClicked(e -> {                        // E4 / E6: click to retry
+                pending.remove(m);
+                deliver(m.content());
+            });
+        }
+        Label info = new Label(meta);
+        info.getStyleClass().add("bubble-meta");
+        VBox box = new VBox(2, bubble, info);
+        box.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
+        box.setFillWidth(false);
+        HBox row = new HBox(box);
+        row.setAlignment(mine ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT); // own messages on the right
+        return row;
+    }
+
+    private void scrollToBottom() {
+        scroll.setVvalue(scroll.getVmax());
+    }
+
+    /** How many pixels of the messages are above the visible area. */
+    private double topOffset() {
+        double hidden = lines.getHeight() - scroll.getViewportBounds().getHeight();
+        return hidden <= 0 ? 0 : scroll.getVvalue() * hidden;
+    }
+
+    /** Scrolls so that `top` pixels are above the visible area. */
+    private void keepPosition(double top) {
+        double hidden = lines.getHeight() - scroll.getViewportBounds().getHeight();
+        scroll.setVvalue(hidden <= 0 ? 0 : Math.min(1, top / hidden));
     }
 }

@@ -119,8 +119,6 @@
 }
 .list-cell:filled:hover { -fx-background-color: #f3f6fd; -fx-background-radius: 8; }
 .list-cell:filled:selected { -fx-background-color: #e4ecff; -fx-background-radius: 8; -fx-text-fill: #1d2433; }
-.chat-list .list-cell:filled:selected,
-.chat-list .list-cell:filled:hover { -fx-background-color: transparent; }
 
 .badge {
     -fx-background-color: #e4ecff;
@@ -222,3 +220,12 @@
 /* status bar: errors in red; "x" closes the line */
 .top-bar .status-text.status-error { -fx-text-fill: #ff8a8a; }
 .top-bar .button.status-close { -fx-padding: 0 6 0 6; -fx-border-color: transparent; }
+
+/* chat: messages in a ScrollPane (smooth pixel scrolling) */
+.chat-scroll {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-border-color: #e2e6ef;
+    -fx-border-radius: 10;
+}
+.chat-scroll > .viewport { -fx-background-color: white; -fx-background-radius: 10; }
