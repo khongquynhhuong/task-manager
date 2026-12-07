@@ -256,7 +256,12 @@ public class TasksTab extends BorderPane {
                         list.refresh();
                     }
                 }
-                default -> { /* FILE_ATTACHED: STEP 14 */ }
+                // EVT|FILE_ATTACHED|projectId|taskId|fileId|b64 fileName|fileSize|uploader (UC-15 step 8)
+                case "FILE_ATTACHED" -> {
+                    long id = Long.parseLong(evt.field(1));
+                    if (detail != null && detail.taskId() == id) detail.onFileAttached(evt);
+                }
+                default -> { }
             }
             updateStatus();
         } catch (RuntimeException | ProtocolException | ResponseReader.UnexpectedResponseException e) {

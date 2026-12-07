@@ -1,5 +1,7 @@
 package vn.hust.taskmanager.client.ui;
 
+import java.io.File;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -7,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -14,13 +17,19 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import vn.hust.taskmanager.client.ClientApp;
+import vn.hust.taskmanager.client.net.Connection;
+import vn.hust.taskmanager.client.net.FileTransfer;
+import vn.hust.taskmanager.client.net.FileTransfer.CancelledException;
+import vn.hust.taskmanager.client.net.FileTransfer.TransferException;
 import vn.hust.taskmanager.client.net.ResponseReader;
 import vn.hust.taskmanager.client.net.ResponseReader.UnexpectedResponseException;
 import vn.hust.taskmanager.common.Base64Url;
@@ -35,7 +44,9 @@ import vn.hust.taskmanager.common.Validators;
  *    GET_TASK_DESCRIPTION, GET_COMMENTS and GET_ATTACHMENTS (three separate requests)
  *  - UC-13 Update task status: dropdown, enabled only for the assignee and the owner
  *  - UC-14 Add comment, kept live by EVT|COMMENT_ADDED
- * Attach file (UC-15) and Download (UC-16) are added to the attachment list by STEP 14 and 15.
+ *  - UC-15 Attach file (STEP 14): file chooser, upload on a background thread with a progress bar
+ *    and Cancel; FILE_ATTACHED from other members adds their files live
+ * Download (UC-16) is added to the attachment list by STEP 15.
  */
 public class TaskDetailView extends VBox {
     static final DateTimeFormatter TIME =
@@ -77,6 +88,14 @@ public class TaskDetailView extends VBox {
     protected final Label fileStatus = new Label();
     private final Button fileRetry = new Button("Retry");
     protected final HBox fileActions = new HBox(8);
+
+    // ---- upload (UC-15, STEP 14)
+    private final Button attach = new Button("Attach file");
+    private final ProgressBar uploadBar = new ProgressBar(0);
+    private final Button cancelUpload = new Button("Cancel");
+    private final Button retryUpload = new Button("Retry upload");
+    private volatile boolean cancelRequested = false;
+    private Path lastUpload;                    // for "Retry upload" after a failure
 
     TaskDetailView(ClientApp app, TasksTab parent, TaskItem task, boolean owner) {
         this.app = app;
@@ -369,7 +388,19 @@ public class TaskDetailView extends VBox {
         fileStatus.getStyleClass().add("muted");
         fileStatus.setWrapText(true);
         fileActions.setAlignment(Pos.CENTER_LEFT);
-        fileActions.getChildren().addAll(fileRetry, fileStatus);
+        attach.getStyleClass().add("primary");
+        attach.setOnAction(e -> chooseFile());
+        attach.setMinWidth(Region.USE_PREF_SIZE);
+        uploadBar.setPrefWidth(160);
+        cancelUpload.setOnAction(e -> cancelRequested = true);           // A1: UPLOAD_ABORT before the next chunk
+        retryUpload.setOnAction(e -> {
+            if (lastUpload != null) upload(lastUpload);
+        });
+        for (javafx.scene.Node n : List.of(uploadBar, cancelUpload, retryUpload)) {
+            n.setVisible(false);
+            n.managedProperty().bind(n.visibleProperty());
+        }
+        fileActions.getChildren().addAll(attach, uploadBar, cancelUpload, retryUpload, fileRetry, fileStatus);
         VBox card = new VBox(10, header, fileList, fileActions);
         card.getStyleClass().add("card");
         return card;
@@ -391,6 +422,112 @@ public class TaskDetailView extends VBox {
                 fileRetry.setVisible(true);
             }
         }, fail -> onLoadFail(fail, fileStatus, fileRetry), Long.toString(task.id()));
+    }
+
+    // ---------------------------------------------------------------- upload, UC-15 (STEP 14)
+
+    private void chooseFile() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Attach a file to \"" + task.title() + "\" (max 10 MB)");
+        File f = chooser.showOpenDialog(getScene() == null ? null : getScene().getWindow());
+        if (f != null) upload(f.toPath());
+    }
+
+    /** Steps 1-8 on a background thread; the screen is only touched through Platform.runLater. */
+    private void upload(Path file) {
+        String name = file.getFileName().toString();
+        retryUpload.setVisible(false);
+        try {
+            FileTransfer.checkUpload(name, file.toFile().length());       // picker refuses > 10 MB (E1), empty (E2)
+        } catch (TransferException e) {
+            setResult(fileStatus, false, e.getMessage());
+            return;
+        }
+        Connection conn = app.connection();
+        if (conn == null || !conn.isConnected()) {
+            setResult(fileStatus, false, "Not connected to the server");
+            return;
+        }
+        lastUpload = file;
+        cancelRequested = false;
+        attach.setDisable(true);
+        uploadBar.setProgress(0);
+        uploadBar.setVisible(true);
+        cancelUpload.setVisible(true);
+        fileStatus.getStyleClass().setAll("label", "muted");
+        fileStatus.setText("Uploading " + name + "...");
+        app.uploadStarted();
+        long taskId = task.id();
+
+        Thread worker = new Thread(() -> {
+            String error = null;
+            int code = 0;
+            try {
+                FileTransfer.upload(conn, taskId, file, (done, total) -> Platform.runLater(() -> {
+                    uploadBar.setProgress((double) done / total);         // step 3: (i + 1) / totalChunks
+                    fileStatus.setText("Uploading " + name + ": " + done + "/" + total + " chunks");
+                }), () -> cancelRequested);
+            } catch (TransferException e) {
+                code = e.code();
+                error = e.getMessage();
+            } catch (CancelledException e) {
+                code = -1;
+            }
+            int failCode = code;
+            String detail = error;
+            Platform.runLater(() -> uploadFinished(name, failCode, detail));
+        }, "upload");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** failCode 0 with detail null = success, -1 = cancelled, otherwise the server code (0 = no code). */
+    private void uploadFinished(String name, int failCode, String detail) {
+        app.uploadFinished();
+        attach.setDisable(false);
+        uploadBar.setVisible(false);
+        cancelUpload.setVisible(false);
+        if (failCode == 0 && detail == null) {
+            setResult(fileStatus, true, "Uploaded " + name);
+            lastUpload = null;
+            loadAttachments();                                            // step 8: the file is listed
+            return;
+        }
+        if (failCode == -1) {
+            setResult(fileStatus, false, "Upload cancelled");               // A1
+            return;
+        }
+        if (failCode == 403) {                                            // E3
+            parent.taskGone();
+            return;
+        }
+        if (failCode == 301 || failCode == 402) {
+            app.showProjects();
+            app.showInfo(ErrorMessages.text(failCode));
+            return;
+        }
+        setResult(fileStatus, false, switch (failCode) {
+            case 601 -> "File is larger than 10 MB";                        // E1
+            case 102 -> "Invalid file";                                     // E2
+            case 602 -> "Upload error (bad chunk), please try again";       // E4
+            case 406 -> "Upload expired, please try again";                 // E5
+            case 604 -> "Upload incomplete, please try again";              // E6
+            case 603 -> "File was corrupted in transfer";                   // E7
+            case 900 -> "Server error, please try again";                   // E9
+            case 0 -> detail + " - please try again";                       // E8 connection lost, timeout
+            default -> ErrorMessages.text(failCode);
+        });
+        retryUpload.setVisible(true);                                      // starts again from UPLOAD_START
+    }
+
+    /** EVT|FILE_ATTACHED|projectId|taskId|fileId|b64 fileName|fileSize|uploaderUsername for this task (step 8). */
+    void onFileAttached(Message evt) throws UnexpectedResponseException {
+        // the event carries no time: the moment it arrives is shown until the next GET_ATTACHMENTS
+        AttachmentItem f = AttachmentItem.parse(evt.field(2), evt.field(3), evt.field(4), evt.field(5),
+                Long.toString(System.currentTimeMillis()));
+        if (fileList.getItems().stream().noneMatch(x -> x.id() == f.id())) {
+            fileList.getItems().add(0, f);                                // newest first
+        }
     }
 
     // ---------------------------------------------------------------- shared
