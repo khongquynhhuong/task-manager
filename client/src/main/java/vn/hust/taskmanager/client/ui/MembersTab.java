@@ -11,7 +11,6 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import vn.hust.taskmanager.client.ClientApp;
 import vn.hust.taskmanager.client.net.ResponseReader;
@@ -24,7 +23,7 @@ import vn.hust.taskmanager.common.Validators;
 /** Members tab: UC-06 View members (+ MEMBER_JOINED) and UC-07 Invite (owner only). STEP 10. */
 public class MembersTab extends VBox {
 
-    /** One member; also used later to pick an assignee (UC-10) and to call someone (UC-18). */
+    /** One member; also used to pick an assignee (UC-10) and, in CallTab, to call someone (UC-18). */
     public record MemberItem(String username, String displayName, String role, boolean online) {}
 
     private final ClientApp app;
@@ -63,14 +62,7 @@ public class MembersTab extends VBox {
                     owner.getStyleClass().addAll("badge", "owner");
                     row.getChildren().add(owner);
                 }
-                Region gap = new Region();
-                HBox.setHgrow(gap, Priority.ALWAYS);
-                // UC-18: Call disabled for offline members and for yourself (field table)
-                Button call = new Button("Call");
-                call.getStyleClass().addAll("success", "small");
-                call.setDisable(!m.online() || m.username().equals(app.username()));
-                call.setOnAction(e -> app.startCall(projectId, m.username()));
-                row.getChildren().addAll(gap, call);
+                // UC-18 Call button lives in CallTab, which reloads the online flags when opened
                 row.setAlignment(Pos.CENTER_LEFT);
                 setGraphic(row);
             }
@@ -125,14 +117,24 @@ public class MembersTab extends VBox {
         }, Long.toString(projectId));
     }
 
+    /**
+     * Reads RES|id|OK|count|username,b64 displayName,role,online|... (UC-06). Shared with CallTab.
+     * Throws when the response breaks the format (client checks count, 4 sub-fields, role, online).
+     */
+    static List<MemberItem> parseMembers(Message res)
+            throws ResponseReader.UnexpectedResponseException, ProtocolException {
+        List<MemberItem> items = new ArrayList<>();
+        for (List<String> f : ResponseReader.items(res, 4)) { // username,b64 displayName,role,online
+            items.add(new MemberItem(f.get(0), Base64Url.decodeText(f.get(1)),
+                    ResponseReader.oneOf(f.get(2), "OWNER", "MEMBER"),
+                    ResponseReader.oneOf(f.get(3), "1", "0").equals("1")));
+        }
+        return items;
+    }
+
     private void showMembers(Message res) {
         try {
-            List<MemberItem> items = new ArrayList<>();
-            for (List<String> f : ResponseReader.items(res, 4)) { // username,b64 displayName,role,online
-                items.add(new MemberItem(f.get(0), Base64Url.decodeText(f.get(1)),
-                        ResponseReader.oneOf(f.get(2), "OWNER", "MEMBER"),
-                        ResponseReader.oneOf(f.get(3), "1", "0").equals("1")));
-            }
+            List<MemberItem> items = parseMembers(res);
             list.getItems().setAll(items);
             status.setText(items.size() + " member(s)");
         } catch (ResponseReader.UnexpectedResponseException | ProtocolException e) {

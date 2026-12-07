@@ -10,10 +10,10 @@ import vn.hust.taskmanager.client.ClientApp;
 import vn.hust.taskmanager.common.Message;
 
 /**
- * One open project with 4 tabs: Tasks | Gantt | Members | Chat.
+ * One open project with 5 tabs: Tasks | Gantt | Members | Chat | Call.
  * Each tab is its own class so the two team members edit different files:
  *   Members -> MembersTab (STEP 10, Hương)   Tasks -> TasksTab (STEP 11, Ngọc)   Gantt -> GanttTab (STEP 12, Ngọc)
- *   Chat -> ChatTab (STEP 16, Hương)
+ *   Chat -> ChatTab (STEP 16, Hương)   Call -> CallTab (UC-18, Hương)
  */
 public class ProjectView extends BorderPane {
     private final ClientApp app;
@@ -24,6 +24,8 @@ public class ProjectView extends BorderPane {
     private final GanttTab gantt;
     private final ChatTab chat;
     private final Tab chatTab;
+    private final CallTab call;
+    private final Tab callTab;
     private int unread = 0;
 
     public ProjectView(ClientApp app, long projectId, String name, String role) {
@@ -33,6 +35,7 @@ public class ProjectView extends BorderPane {
         this.members = new MembersTab(app, projectId, role);
         this.tasks = new TasksTab(app, projectId, isOwner(), members::members); // assignee picked from members
         this.chat = new ChatTab(app, projectId);
+        this.call = new CallTab(app, projectId);
         Tab tasksTab = new Tab("Tasks", scroll(tasks));
         TabPane tabs = new TabPane();
         // A1: the owner's "Create task" button in an empty Gantt chart opens the Tasks tab
@@ -54,7 +57,11 @@ public class ProjectView extends BorderPane {
                 tasksTab,
                 ganttTab,
                 new Tab("Members", scroll(members)),
-                chatTab = new Tab("Chat", scroll(chat)));
+                chatTab = new Tab("Chat", scroll(chat)),
+                callTab = new Tab("Call", scroll(call)));
+        callTab.setOnSelectionChanged(e -> {                  // UC-18: fresh online flags from GET_MEMBERS
+            if (callTab.isSelected()) call.reload();
+        });
         gantt.setOnOpenTask(t -> {                            // click a bar -> its details in the Tasks tab
             tabs.getSelectionModel().select(tasksTab);
             tasks.openTask(t.id());
@@ -97,6 +104,7 @@ public class ProjectView extends BorderPane {
         members.reload();
         tasks.reloadAll();
         chat.reload();
+        if (callTab.isSelected()) call.reload();              // after a reconnect while on the Call tab
     }
 
     /** Events for the open project. Each tab ignores events of other projects. */
