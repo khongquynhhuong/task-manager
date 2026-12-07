@@ -102,6 +102,8 @@ public class TaskDetailView extends VBox {
     private final Button openFile = new Button("Open");
     private final Button attach = new Button("Attach");
     private Path selected;                      // picked and checked, not sent yet (step 1)
+    private final HBox selectRow = new HBox(8);
+    private final Label attachRule = new Label();
     private final ProgressBar uploadBar = new ProgressBar(0);
     private final Button cancelUpload = new Button("Cancel");
     private final Button retryUpload = new Button("Retry upload");
@@ -129,7 +131,7 @@ public class TaskDetailView extends VBox {
 
         // ---- header + info
         Button back = new Button("< All tasks");
-        back.setOnAction(e -> parent.closeDetail());
+        back.setOnAction(e -> parent.backToList());
         title.getStyleClass().add("title");
         title.setWrapText(true);
         HBox header = new HBox(12, back, title);
@@ -192,6 +194,12 @@ public class TaskDetailView extends VBox {
         // (UC-10 step 5: becomes enabled for the new assignee when TASK_ASSIGNED arrives).
         boolean mayChange = owner || (t.assignee() != null && t.assignee().equals(app.username()));
         statusBox.setDisable(!mayChange);
+        // Rule 5 / UC-15 field table: Select file only for the assignee and the owner (server: 303)
+        selectRow.setVisible(mayChange);
+        attachRule.setVisible(!mayChange);
+        attachRule.setText(t.assignee() == null ? "Only the owner can attach files to an unassigned task"
+                : "Only @" + t.assignee() + " or the owner can attach files");
+        if (!mayChange) setSelected(null);
         if (!mayChange && t.assignee() == null) {
             setResult(statusResult, false, "Only the owner can change an unassigned task");   // A3
         } else if (!mayChange) {
@@ -427,8 +435,12 @@ public class TaskDetailView extends VBox {
         });
         attach.setMinWidth(Region.USE_PREF_SIZE);
         setSelected(null);
-        HBox selectRow = new HBox(8, selectFile, selectedName, openFile, attach);
+        selectRow.getChildren().setAll(selectFile, selectedName, openFile, attach);
         selectRow.setAlignment(Pos.CENTER_LEFT);
+        selectRow.managedProperty().bind(selectRow.visibleProperty());
+        attachRule.getStyleClass().add("muted");
+        attachRule.setWrapText(true);
+        attachRule.managedProperty().bind(attachRule.visibleProperty());
         uploadBar.setPrefWidth(160);
         cancelUpload.setOnAction(e -> cancelRequested = true);           // A1: UPLOAD_ABORT before the next chunk
         retryUpload.setOnAction(e -> {
@@ -452,7 +464,7 @@ public class TaskDetailView extends VBox {
             n.setVisible(false);
             n.managedProperty().bind(n.visibleProperty());
         }
-        VBox card = new VBox(10, header, fileList, selectRow, fileActions, downloadActions);
+        VBox card = new VBox(10, header, fileList, selectRow, attachRule, fileActions, downloadActions);
         card.getStyleClass().add("card");
         return card;
     }
@@ -592,6 +604,7 @@ public class TaskDetailView extends VBox {
             case 604 -> "Upload incomplete, please try again";              // E6
             case 603 -> "File was corrupted in transfer";                   // E7
             case 900 -> "Server error, please try again";                   // E9
+            case 303 -> "Only the assignee or the owner can attach files";  // E10: reassigned meanwhile
             case 0 -> detail + " - please try again";                       // E8 connection lost, timeout
             default -> ErrorMessages.text(failCode);
         });
@@ -605,8 +618,26 @@ public class TaskDetailView extends VBox {
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Save \"" + f.name() + "\"");
         chooser.setInitialFileName(f.name());
+        // The Windows save dialog can drop the extension (e.g. "report" instead of "report.pdf"):
+        // the bytes are right (SHA-256 checked) but Windows no longer knows how to open the file.
+        String ext = extensionOf(f.name());
+        if (!ext.isEmpty()) {
+            chooser.getExtensionFilters().addAll(
+                    new FileChooser.ExtensionFilter(ext.toUpperCase() + " file (*." + ext + ")", "*." + ext),
+                    new FileChooser.ExtensionFilter("All files", "*.*"));
+        }
         File target = chooser.showSaveDialog(getScene() == null ? null : getScene().getWindow());
-        if (target != null) download(new FileTransfer.Download(f.id(), target.toPath()), f.name());
+        if (target == null) return;
+        if (!ext.isEmpty() && !target.getName().toLowerCase().endsWith("." + ext.toLowerCase())) {
+            target = new File(target.getParentFile(), target.getName() + "." + ext);   // put it back
+        }
+        download(new FileTransfer.Download(f.id(), target.toPath()), f.name());
+    }
+
+    /** "report.pdf" -> "pdf"; "" when there is none ("README", ".hidden", "name."). */
+    static String extensionOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot <= 0 || dot == fileName.length() - 1 ? "" : fileName.substring(dot + 1);
     }
 
     /** Steps 2-5 on a background thread; also Retry and the resume after a reconnect (same Download). */

@@ -162,7 +162,12 @@ public class TasksTab extends BorderPane {
         detail.reload();                                              // GET_COMMENTS + GET_ATTACHMENTS
     }
 
-    /** "&lt; All tasks". */
+    /** "&lt; All tasks": back to the list and ask for the latest tasks (GET_TASKS). */
+    void backToList() {
+        closeDetail();
+        reload();
+    }
+
     void closeDetail() {
         detail = null;
         setCenter(listContent);

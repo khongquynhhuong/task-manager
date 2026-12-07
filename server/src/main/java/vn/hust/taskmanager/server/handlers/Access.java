@@ -81,6 +81,21 @@ public final class Access {
         return task;
     }
 
+    /**
+     * 403 / 402 / 301 like requireTaskMember, then 303 unless the user is the task's assignee
+     * or the project owner. Rule 5: who may attach files (UC-15 E10).
+     */
+    public static TaskRef requireAssigneeOrOwner(Connection c, long taskId, long userId)
+            throws SQLException, ProtocolException {
+        TaskRef task = requireTask(c, taskId);
+        String role = requireMember(c, task.projectId(), userId);
+        if (!"OWNER".equals(role) && task.assigneeId() != userId) {
+            throw new ProtocolException(ErrorCode.NOT_ASSIGNEE_OR_OWNER,
+                    "only the task's assignee or the owner can attach files");
+        }
+        return task;
+    }
+
     /** User id for a username, or 0 if there is no such user. */
     public static long userId(Connection c, String username) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT id FROM users WHERE username = ?")) {

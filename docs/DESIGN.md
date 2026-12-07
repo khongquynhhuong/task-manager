@@ -86,7 +86,7 @@ Three actors: **User** (any registered person), **Project Owner** and **Project 
 | --- | --- |
 | User | Register Account, Log in, Keep Connection Alive, View My Projects, Create Project, Respond to Invitation, Log out |
 | Project Owner only | Invite Members, Create Task, Assign Task |
-| Project Owner and Project Member | View Project Members, View Gantt Chart, View Task Details, Update Task Status, Add Comment, Attach File, Download File, Delete File (uploader or owner), Chat with Project Members, Conduct Video Calls |
+| Project Owner and Project Member | View Project Members, View Gantt Chart, View Task Details, Update Task Status, Add Comment, Attach File (task assignee or owner), Download File, Delete File (uploader or owner), Chat with Project Members, Conduct Video Calls |
 
 Roles are per project: the user who creates a project becomes its owner; invited users become members after accepting.
 
@@ -98,7 +98,7 @@ Roles are per project: the user who creates a project becomes its owner; invited
 2. Any logged-in user can create a project and becomes its owner. Only the project owner can invite members, create tasks and assign tasks. The owner is also a member of the project.
 3. Tasks can only be assigned to members of the same project. Each task must have a start date and a due date, and the start date cannot be after the due date.
 4. A task's status (Not Started, In Progress, Completed) can only be updated by its assignee or the project owner.
-5. All project members can comment on tasks, attach and download files (max 10 MB per file) and view the project's Gantt chart. An attached file can be deleted only by the member who uploaded it or by the project owner.
+5. All project members can comment on tasks, download files and view the project's Gantt chart. Files (max 10 MB each) can be attached to a task only by its assignee or by the project owner, who creates the tasks. An attached file can be deleted only by the member who uploaded it or by the project owner.
 6. Chat and video calls are limited to members of the same project. Video calls are one-to-one.
 7. Invited users join a project only after accepting the invitation.
 
@@ -191,7 +191,7 @@ Twenty use cases. UC-01 … UC-19 are numbered in the order a user meets them: a
 | UC-12 | View Task Details | Project member | GET\_TASK\_DESCRIPTION, GET\_COMMENTS, GET\_ATTACHMENTS | (client refreshes on COMMENT\_ADDED, FILE\_ATTACHED) |
 | UC-13 | Update Task Status | Assignee or Project Owner | UPDATE\_TASK\_STATUS | TASK\_STATUS\_CHANGED |
 | UC-14 | Add Comment | Project member | ADD\_COMMENT | COMMENT\_ADDED |
-| UC-15 | Attach File | Project member | UPLOAD\_START, UPLOAD\_CHUNK, UPLOAD\_END, UPLOAD\_ABORT | FILE\_ATTACHED |
+| UC-15 | Attach File | Task assignee or Project Owner | UPLOAD\_START, UPLOAD\_CHUNK, UPLOAD\_END, UPLOAD\_ABORT | FILE\_ATTACHED |
 | UC-16 | Download File | Project member | DOWNLOAD\_START, DOWNLOAD\_CHUNK | — |
 | UC-17 | Chat with Project Members | Project member | SEND\_CHAT, GET\_CHAT\_HISTORY | CHAT\_MESSAGE |
 | UC-18 | Conduct Video Calls | Project member | CALL\_INVITE, CALL\_RESPOND, CALL\_END, CALL\_MEDIA\_STATE + UDP REGISTER, MEDIA | CALL\_INCOMING, CALL\_ACCEPTED, CALL\_REJECTED, CALL\_ENDED, CALL\_MEDIA\_STATE |
@@ -872,7 +872,7 @@ REQ|<requestId>|ADD_COMMENT|<taskId>|<b64 content>
 
 ### UC-15 · Attach File
 
-**Actor:** Project member · **Precondition:** logged in, member of the task’s project · **Postcondition:** file stored, verified, listed on the task
+**Actor:** Task assignee or Project Owner · **Precondition:** logged in, assignee of the task or owner of its project · **Postcondition:** file stored, verified, listed on the task
 
 **Requests** — four commands, logged in
 
@@ -885,7 +885,7 @@ REQ|<requestId>|UPLOAD_ABORT|<uploadId>                                         
 
 | Field | Rule | Client check | Server code |
 | --- | --- | --- | --- |
-| taskId | Required; ID | From the open task | 101 · 102 |
+| taskId | Required; ID | From the open task; Select file shown only to the task’s assignee and the owner | 101 · 102 |
 | fileName | Required; b64; 1–255 characters; no / or \\ ; not . or .. ; no control characters | Checked after the file is picked | 101 · 100 · 102 |
 | fileSize | Required; integer 1 … 10,485,760 | Picker refuses larger files | 102 (0 or not a number) · 601 (too large) |
 | totalChunks | Required; integer = ceil(fileSize / 65,536) | Computed, never typed | 102 |
@@ -897,7 +897,7 @@ REQ|<requestId>|UPLOAD_ABORT|<uploadId>                                         
 **Main flow**
 
 1. *Client* picks a file, computes totalChunks and SHA-256, sends UPLOAD\_START.
-2. *Server* checks the request; task exists; sender is a member; creates a temp file and an upload bound to this session; starts a 60 s idle timer → `RES|<requestId>|OK|<uploadId>`
+2. *Server* checks the request; task exists; sender is a member; sender is the task’s assignee or the project owner (Rule 5); creates a temp file and an upload bound to this session; starts a 60 s idle timer → `RES|<requestId>|OK|<uploadId>`
 3. *Client* for i = 0 … totalChunks − 1 sends UPLOAD\_CHUNK and waits for its OK before the next (stop-and-wait); progress bar = (i + 1) / totalChunks.
 4. *Server* per chunk: checks index and size, writes at offset i × 65,536, marks it received, resets the timer → `RES|<requestId>|OK|<chunkIndex>`
 5. *Client* sends UPLOAD\_END with the SHA-256.
@@ -925,6 +925,7 @@ REQ|<requestId>|UPLOAD_ABORT|<uploadId>                                         
 | E7 | SHA-256 differs (data corrupted) | ERROR 603; upload deleted | “File was corrupted in transfer” + Retry |
 | E8 | Connection lost mid-upload | All uploads of that session deleted | After reconnect, restart from START |
 | E9 | Disk or database failure | ERROR 900; upload discarded | “please try again” |
+| E10 | Sender is neither the task’s assignee nor the owner (at START, or at END if the task was reassigned meanwhile) | ERROR 303; at END the upload is discarded | “Only the assignee or the owner can attach files” (Select file is hidden, so only after a reassignment) |
 
 **Protocol design note:** files use the same one-line text format as every other message (Base64URL chunks) instead of raw bytes, so one reader handles everything and events are never blocked by a long transfer; 64 KB chunks keep each line under the 128 KB limit (about 87,400 characters); SHA-256 proves the stored file equals the original; storing as `<fileId>.bin` means a crafted file name can never write outside the storage folder.
 

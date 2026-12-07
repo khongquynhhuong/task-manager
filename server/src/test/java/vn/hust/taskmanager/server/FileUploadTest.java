@@ -55,6 +55,7 @@ class FileUploadTest {
         req(alice, "INVITE_MEMBER|1|bob");
         req(bob, "RESPOND_INVITE|1|ACCEPT");
         req(alice, "CREATE_TASK|1|" + b64("T") + "||2026-12-01|2026-12-05");
+        req(alice, "ASSIGN_TASK|1|bob");                                   // Rule 5: bob may attach to task 1
         for (TestSession s : List.of(alice, bob, carol)) s.sent.clear();
     }
 
@@ -283,6 +284,23 @@ class FileUploadTest {
         Files.delete(dir.resolve("files").resolve(id + ".bin"));
         assertCode(900, req(alice, "DOWNLOAD_START|" + id));                 // E4 missing on disk
         assertCode(900, req(alice, "DOWNLOAD_CHUNK|" + id + "|0"));
+    }
+
+    @Test
+    void onlyAssigneeOrOwnerMayAttach() throws Exception {                 // Rule 5, E10
+        TestSession dave = user("dave", "Dave");
+        req(alice, "INVITE_MEMBER|1|dave");
+        req(dave, "RESPOND_INVITE|2|ACCEPT");
+        assertCode(303, req(dave, "UPLOAD_START|1|" + b64("x.bin") + "|1|1"));     // member, not the assignee
+        assertCode(301, req(carol, "UPLOAD_START|1|" + b64("x.bin") + "|1|1"));    // not a member
+        ok(req(alice, "UPLOAD_START|1|" + b64("x.bin") + "|1|1"));                 // owner
+
+        byte[] data = {7};
+        long up = start(bob, "y.bin", 1);                                  // bob is the assignee
+        req(bob, "UPLOAD_CHUNK|" + up + "|0|" + chunk(data, 0));
+        req(alice, "ASSIGN_TASK|1|dave");                                  // reassigned during the upload
+        assertCode(303, req(bob, "UPLOAD_END|" + up + "|" + sha(data)));
+        assertCode(406, req(bob, "UPLOAD_END|" + up + "|" + sha(data)));   // the upload was discarded
     }
 
     // ---- UC-20 delete ----

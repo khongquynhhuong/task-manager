@@ -74,8 +74,8 @@ public final class FileHandler {
             throw new ProtocolException(ErrorCode.INVALID_INPUT,
                     "totalChunks must be " + chunksFor(fileSize) + " for " + fileSize + " bytes"); // E2
         }
-        long projectId = db.inTransaction(c ->
-                Access.requireTaskMember(c, taskId, session.userId()).projectId());              // E3 403 / 301
+        long projectId = db.inTransaction(c ->                                                   // E3 403 / 301, E10 303
+                Access.requireAssigneeOrOwner(c, taskId, session.userId()).projectId());
         FileStore.Upload u = files.start(session, taskId, projectId, fileName, fileSize, (int) totalChunks);
         return List.of(Long.toString(u.id));
     }
@@ -108,7 +108,7 @@ public final class FileHandler {
         long fileId;
         try {
             fileId = db.inTransaction(c -> {
-                Access.requireTaskMember(c, u.taskId, session.userId());
+                Access.requireAssigneeOrOwner(c, u.taskId, session.userId());   // E10: reassigned meanwhile
                 long id;
                 try (PreparedStatement ps = c.prepareStatement("INSERT INTO attachments"
                                 + " (task_id, uploader_id, file_name, file_size, sha256_hex, created_at)"

@@ -66,6 +66,9 @@ public class ProjectView extends BorderPane {
             tabs.getSelectionModel().select(tasksTab);
             tasks.openTask(t.id());
         });
+        tasksTab.setOnSelectionChanged(e -> {                 // back on the Tasks tab: latest tasks (GET_TASKS)
+            if (tasksTab.isSelected()) tasks.reload();
+        });
         ganttTab.setOnSelectionChanged(e -> {                 // UC-11 step 1: opening the tab sends GET_TASKS
             if (ganttTab.isSelected()) gantt.reload();
         });
