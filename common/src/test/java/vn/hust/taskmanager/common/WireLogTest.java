@@ -58,9 +58,11 @@ class WireLogTest {
     void errorPrintsLineAndStackTrace() {
         PrintStream old = System.out;
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        WireLog.flush(); // lines of other tests go to the old System.out
         System.setOut(new PrintStream(buf, true, StandardCharsets.UTF_8));
         try {
             WireLog.error("client-1 while handling: REQ|13|GET_TASKS|3", new IllegalStateException("db down"));
+            WireLog.flush(); // written by the "wirelog" thread
         } finally {
             System.setOut(old);
         }
@@ -74,6 +76,7 @@ class WireLogTest {
     void printsFullFormatOnTerminal() {
         PrintStream old = System.out;
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        WireLog.flush();
         System.setOut(new PrintStream(buf, true, StandardCharsets.UTF_8));
         try {
             WireLog.sent("127.0.0.1:53122", "alice", "RES|5|OK|3");
@@ -82,6 +85,7 @@ class WireLogTest {
             WireLog.socket("ServerSocket bound to 0.0.0.0:5000, waiting in accept()");
             WireLog.udp(true, "127.0.0.1:61001", "alice", "REGISTER_OK|7", 13);
             WireLog.call("call 7 RINGING alice -> bob");
+            WireLog.flush();
         } finally {
             System.setOut(old);
         }
@@ -101,5 +105,42 @@ class WireLogTest {
         assertFalse(WireLog.isHeartbeat("RES|12|ERROR|203|bm90IGxvZ2dlZCBpbg"));  // a failed PING is still shown
         assertFalse(WireLog.isHeartbeat("REQ|4|PING|x"));                          // malformed: shown
         assertFalse(WireLog.isHeartbeat("REQ|5|GET_PROJECTS"));
+    }
+
+    /** A terminal that does not read (full pipe) must not block the thread that logs (the UI thread). */
+    @Test
+    void loggingNeverWaitsForAStuckTerminal() throws Exception {
+        WireLog.flush();
+        PrintStream old = System.out;
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        java.io.OutputStream stuck = new java.io.OutputStream() {
+            @Override
+            public void write(int b) {
+                try {
+                    release.await();             // like a full pipe: write() does not return
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                buf.write(b);
+            }
+        };
+        System.setOut(new PrintStream(stuck, true, StandardCharsets.UTF_8));
+        try {
+            long start = System.nanoTime();
+            for (int i = 0; i < 1000; i++) {
+                WireLog.socket("line " + i);
+            }
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(ms < 1000, "1000 log calls took " + ms + " ms while the terminal was stuck");
+        } finally {
+            release.countDown();
+            WireLog.flush();
+            System.setOut(old);
+        }
+        String out = buf.toString(StandardCharsets.UTF_8);
+        assertTrue(out.contains("[SOCK] line 0"), "first line written once the terminal reads again");
+        assertTrue(out.contains("[SOCK] line 999"), "last line written too, in order");
+        assertTrue(out.indexOf("line 0") < out.indexOf("line 999"));
     }
 }

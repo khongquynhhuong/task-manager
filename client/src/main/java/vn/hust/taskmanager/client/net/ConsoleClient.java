@@ -11,6 +11,7 @@ import vn.hust.taskmanager.common.ErrorCode;
 import vn.hust.taskmanager.common.Message;
 import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.ProtocolException;
+import vn.hust.taskmanager.common.WireLog;
 
 /**
  * Text client for testing the server WITHOUT the UI:  ./scripts/run-console.sh [host] [port]
@@ -39,7 +40,10 @@ public final class ConsoleClient {
             System.out.println("Cannot connect to " + host + ":" + port + " - " + e.getMessage());
             return;
         }
-        conn.onEvent(evt -> System.out.println("   (event " + evt.head() + " " + evt.fields() + ")"));
+        conn.onEvent(evt -> {
+            WireLog.flush();
+            System.out.println("   (event " + evt.head() + " " + evt.fields() + ")");
+        });
         conn.onDisconnect(reason -> System.out.println("   (disconnected: " + reason + ") - type quit"));
 
         System.out.println("Type COMMAND|field|...  (REQ|id| is added for you), b64 <text>, unb64 <b64>, quit");
@@ -71,6 +75,7 @@ public final class ConsoleClient {
     private static void sendAndWait(Connection conn, String input) throws InterruptedException {
         try {
             Message res = conn.sendRaw(input).get();
+            WireLog.flush(); // log lines of this request first, then the result (WireLog is asynchronous)
             if (res.isError()) {
                 ErrorCode code = ErrorCode.fromCode(Integer.parseInt(res.field(0)));
                 System.out.println("   ERROR " + res.field(0) + " " + (code == null ? "?" : code.name())
