@@ -184,6 +184,12 @@
     -fx-font-size: 80px;
     -fx-font-weight: bold;
 }
+.peer-state {
+    -fx-text-fill: white;
+    -fx-background-color: rgba(0, 0, 0, 0.55);
+    -fx-background-radius: 6;
+    -fx-padding: 4 10;
+}
 
 /* ---------- tasks (STEP 11) ---------- */
 .badge.status-not-started { -fx-background-color: #eef1f7; -fx-text-fill: #4f5a70; }

@@ -194,7 +194,7 @@ Nineteen use cases, all drawn in the use case diagram (section 6), numbered in t
 | UC-15 | Attach File | Project member | UPLOAD\_START, UPLOAD\_CHUNK, UPLOAD\_END, UPLOAD\_ABORT | FILE\_ATTACHED |
 | UC-16 | Download File | Project member | DOWNLOAD\_START, DOWNLOAD\_CHUNK | — |
 | UC-17 | Chat with Project Members | Project member | SEND\_CHAT, GET\_CHAT\_HISTORY | CHAT\_MESSAGE |
-| UC-18 | Conduct Video Calls | Project member | CALL\_INVITE, CALL\_RESPOND, CALL\_END + UDP REGISTER, MEDIA | CALL\_INCOMING, CALL\_ACCEPTED, CALL\_REJECTED, CALL\_ENDED |
+| UC-18 | Conduct Video Calls | Project member | CALL\_INVITE, CALL\_RESPOND, CALL\_END, CALL\_MEDIA\_STATE + UDP REGISTER, MEDIA | CALL\_INCOMING, CALL\_ACCEPTED, CALL\_REJECTED, CALL\_ENDED, CALL\_MEDIA\_STATE |
 | UC-19 | Log out | User | LOGOUT | CALL\_ENDED to a call peer |
 
 ## 12. Message Conventions
@@ -1031,6 +1031,7 @@ Call states on the server: **RINGING** → **ACTIVE** → removed. A user with a
 REQ|<requestId>|CALL_INVITE|<projectId>|<calleeUsername>      (5 fields)
 REQ|<requestId>|CALL_RESPOND|<callId>|<decision>              (5 fields)
 REQ|<requestId>|CALL_END|<callId>|<reason>                    (5 fields)
+REQ|<requestId>|CALL_MEDIA_STATE|<callId>|<kind>|<state>      (6 fields)
 ```
 
 **Datagrams (UDP)** — wrong field count, unknown type or bad value → dropped and logged, no reply
@@ -1048,6 +1049,8 @@ MEDIA|<callId>|<mediaToken>|<kind>|<seq>|<timestamp>|<part>|<totalParts>|<b64 pa
 | callId | Required; ID | From the call events | 101 · 102 |
 | decision | Required; enum ACCEPT or REJECT | From the button | 102 |
 | reason | Required; enum HANG\_UP or MEDIA\_FAILED | Set by the client | 102 |
+| kind (CALL\_MEDIA\_STATE) | Required; enum AUDIO or VIDEO | From the Mute / Camera off button | 101 · 102 |
+| state | Required; enum ON or OFF | From the Mute / Camera off button | 101 · 102 |
 | mediaToken | 22-character random string issued by the server | From CALL\_RESPOND OK / CALL\_ACCEPTED | UDP: drop |
 | kind, seq, timestamp, part, totalParts | AUDIO or VIDEO; integers; 1 ≤ part ≤ totalParts | Set by the sender | UDP: drop |
 
@@ -1070,6 +1073,7 @@ MEDIA|<callId>|<mediaToken>|<kind>|<seq>|<timestamp>|<part>|<totalParts>|<b64 pa
 - A2 — Caller cancels while ringing: `CALL_END|<callId>|HANG_UP` → callee gets `EVT|CALL_ENDED|<callId>|CANCELLED`.
 - A3 — No answer in 30 s: server removes the call → `EVT|CALL_ENDED|<callId>|NO_ANSWER` to both.
 - A4 — Packet loss: a lost audio packet = short gap; a lost video part = that frame skipped; nothing is resent.
+- A5 — Microphone or camera turned off / on during an ACTIVE call: the client stops (OFF) or resumes (ON) sending MEDIA of that kind and sends `CALL_MEDIA_STATE|<callId>|<kind>|<state>` → server → `RES|<requestId>|OK|<callId>`, `EVT|CALL_MEDIA_STATE|<callId>|<kind>|<state>` to the other participant. The other client shows “\<peer> is muted” (AUDIO OFF) or the placeholder with “\<peer> turned the camera off” instead of the last frame (VIDEO OFF); ON removes it. Both kinds are ON when the call becomes ACTIVE.
 
 **Exception flows**
 
@@ -1085,8 +1089,9 @@ MEDIA|<callId>|<mediaToken>|<kind>|<seq>|<timestamp>|<part>|<totalParts>|<b64 pa
 | E8 | No REGISTER\_OK within 1 s | No reply sent (bad or lost REGISTER) | Resend every 1 s; after 5 tries sends CALL\_END and shows “Call failed” |
 | E9 | MEDIA with wrong token, wrong address, or for an ended call | Dropped and logged | — |
 | E10 | A participant disconnects, logs out, or misses PING | Call removed | Other side gets CALL\_ENDED with reason PEER\_DISCONNECTED |
+| E11 | CALL\_MEDIA\_STATE for a call that no longer exists or by a non-participant (407); for a call still RINGING (506) | ERROR 407 / 506 | Ignore (the call window is closing, or media has not started yet) |
 
-**Protocol design note:** signalling (invite, answer, end) needs reliability, so it uses TCP; media needs low delay and tolerates loss, so it uses UDP. Relaying through the server avoids NAT problems and lets the server check every packet. Per-participant tokens plus the registered address stop strangers from injecting media; invalid UDP packets get no reply so a scanner learns nothing. Datagrams stay ≤ 1200 bytes to avoid IP fragmentation (one lost fragment would lose the whole packet).
+**Protocol design note:** signalling (invite, answer, end) needs reliability, so it uses TCP; media needs low delay and tolerates loss, so it uses UDP. Relaying through the server avoids NAT problems and lets the server check every packet. Per-participant tokens plus the registered address stop strangers from injecting media; invalid UDP packets get no reply so a scanner learns nothing. Datagrams stay ≤ 1200 bytes to avoid IP fragmentation (one lost fragment would lose the whole packet). Mute / camera on-off is a state change, not media, so it is signalled over TCP (CALL\_MEDIA\_STATE): over UDP one lost packet would leave the other side showing the wrong state, and simply stopping MEDIA cannot be told apart from packet loss.
 
 ### UC-19 · Log out
 

@@ -103,7 +103,11 @@ public enum Command {
             oneOf("decision", "ACCEPT", "REJECT")),
     CALL_END(State.LOGGED_IN,
             id("callId"),
-            oneOf("reason", "HANG_UP", "MEDIA_FAILED"));
+            oneOf("reason", "HANG_UP", "MEDIA_FAILED")),
+    CALL_MEDIA_STATE(State.LOGGED_IN,                // UC-18 A5: mute / camera on-off
+            id("callId"),
+            oneOf("kind", "AUDIO", "VIDEO"),
+            oneOf("state", "ON", "OFF"));
 
     /** Session state a command needs (14.0 step 2). */
     public enum State { LOGGED_OUT, LOGGED_IN, ANY }

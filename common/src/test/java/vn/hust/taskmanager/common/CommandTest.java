@@ -37,6 +37,7 @@ class CommandTest {
         assertEquals(5, Command.CALL_INVITE.fieldCount());
         assertEquals(5, Command.CALL_RESPOND.fieldCount());
         assertEquals(5, Command.CALL_END.fieldCount());
+        assertEquals(6, Command.CALL_MEDIA_STATE.fieldCount());
     }
 
     @Test
@@ -64,6 +65,8 @@ class CommandTest {
         assertEquals(1, Command.LOGIN.params().get(1).min()); // UC-02: not re-checked
         assertEquals(java.util.List.of("ACCEPT", "DECLINE"), Command.RESPOND_INVITE.params().get(1).allowed());
         assertEquals(java.util.List.of("ACCEPT", "REJECT"), Command.CALL_RESPOND.params().get(1).allowed());
+        assertEquals(java.util.List.of("AUDIO", "VIDEO"), Command.CALL_MEDIA_STATE.params().get(1).allowed());
+        assertEquals(java.util.List.of("ON", "OFF"), Command.CALL_MEDIA_STATE.params().get(2).allowed());
         assertEquals(FieldType.B64_LONG_TEXT, Command.ADD_COMMENT.params().get(1).type());
         assertEquals(FieldType.FILE_NAME, Command.UPLOAD_START.params().get(1).type());
         Command.Param limit = Command.GET_CHAT_HISTORY.params().get(2);

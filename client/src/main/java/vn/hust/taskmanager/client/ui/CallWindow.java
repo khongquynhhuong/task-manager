@@ -43,6 +43,9 @@ public class CallWindow extends VBox {
     private final ImageView remote = new ImageView();
     private final ImageView local = new ImageView();
     private final Label remotePlaceholder = new Label();
+    private final Label peerState = new Label();             // "bob turned the camera off" / "bob is muted"
+    private boolean peerVideoOff = false;                    // A5: both kinds are ON when the call starts
+    private boolean peerMuted = false;
     private final HBox buttons = new HBox(10);
     private long callId;
     private boolean ended = false;
@@ -68,7 +71,11 @@ public class CallWindow extends VBox {
         local.setPreserveRatio(true);
         remotePlaceholder.getStyleClass().add("video-placeholder");
         remotePlaceholder.setText(peer.substring(0, 1).toUpperCase());
-        StackPane video = new StackPane(remotePlaceholder, remote, local);
+        peerState.getStyleClass().add("peer-state");
+        peerState.setVisible(false);
+        StackPane video = new StackPane(remotePlaceholder, remote, local, peerState);
+        StackPane.setAlignment(peerState, Pos.TOP_CENTER);
+        StackPane.setMargin(peerState, new Insets(8));
         video.getStyleClass().add("video-area");
         video.setPrefSize(480, 360);
         video.setMinSize(160, 120);
@@ -175,7 +182,7 @@ public class CallWindow extends VBox {
         return callId;
     }
 
-    /** CALL_ACCEPTED / CALL_REJECTED / CALL_ENDED for this call. */
+    /** CALL_ACCEPTED / CALL_REJECTED / CALL_ENDED / CALL_MEDIA_STATE for this call. */
     public void onEvent(Message evt) {
         if (ended || Long.parseLong(evt.field(0)) != callId) return;
         switch (evt.head()) {
@@ -187,6 +194,7 @@ public class CallWindow extends VBox {
                 }
             }
             case "CALL_REJECTED" -> finish(peer + " rejected the call");   // A1
+            case "CALL_MEDIA_STATE" -> onPeerMediaState(evt);           // A5
             case "CALL_ENDED" -> finish(switch (evt.field(1)) {
                 case "HANG_UP" -> peer + " hung up";
                 case "CANCELLED" -> peer + " cancelled the call";       // A2
@@ -230,6 +238,7 @@ public class CallWindow extends VBox {
             public void onVideoFrame(byte[] jpeg) {
                 Image img = new Image(new ByteArrayInputStream(jpeg)); // decoding off the UI thread
                 Platform.runLater(() -> {
+                    if (ended || peerVideoOff) return; // a late UDP frame sent just before VIDEO OFF
                     remote.setImage(img);
                     remotePlaceholder.setVisible(false);
                 });
@@ -257,14 +266,53 @@ public class CallWindow extends VBox {
             videoInfo = source;
             showStatus();
         }));
-        mute.selectedProperty().addListener((o, a, on) -> mic.setMuted(on));
+        // A5: stop / resume sending MEDIA of that kind first, then tell the other side over TCP
+        mute.selectedProperty().addListener((o, a, on) -> {
+            mic.setMuted(on);
+            sendMediaState("AUDIO", !on);
+        });
         cam.selectedProperty().addListener((o, a, off) -> {
             camera.setEnabled(!off);
             if (off) local.setImage(null);
+            sendMediaState("VIDEO", !off);
         });
         audioInfo = (micOk ? "" : " - no microphone (check macOS privacy settings)")
                 + (speakerOk ? "" : " - no speaker");
         showStatus();
+    }
+
+    /** A5: CALL_MEDIA_STATE|callId|kind|state. Errors (E11: 407 call gone, 506 not active) are ignored. */
+    private void sendMediaState(String kind, boolean on) {
+        if (ended) return;
+        app.call(Command.CALL_MEDIA_STATE, null, r -> { }, f -> { },
+                Long.toString(callId), kind, on ? "ON" : "OFF");
+    }
+
+    /** A5 on the other side: EVT|CALL_MEDIA_STATE|callId|kind|state. */
+    private void onPeerMediaState(Message evt) {
+        String kind;
+        boolean off;
+        try {
+            kind = ResponseReader.oneOf(evt.field(1), "AUDIO", "VIDEO");
+            off = ResponseReader.oneOf(evt.field(2), "ON", "OFF").equals("OFF");
+        } catch (ResponseReader.UnexpectedResponseException e) {
+            return; // malformed event: keep the current display
+        }
+        if (kind.equals("VIDEO")) {
+            peerVideoOff = off;
+            if (off) {                              // placeholder instead of the last (frozen) frame
+                remote.setImage(null);
+                remotePlaceholder.setVisible(true);
+            }
+        } else {
+            peerMuted = off;
+        }
+        String text = peerVideoOff && peerMuted ? peer + " turned the camera off and is muted"
+                : peerVideoOff ? peer + " turned the camera off"
+                : peerMuted ? peer + " is muted"
+                : "";
+        peerState.setText(text);
+        peerState.setVisible(!text.isEmpty());
     }
 
     private void showStatus() {

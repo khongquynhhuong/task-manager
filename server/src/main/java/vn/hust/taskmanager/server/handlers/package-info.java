@@ -9,7 +9,7 @@
  * CommentHandler  GET_TASK_DESCRIPTION, GET_COMMENTS, ADD_COMMENT, GET_ATTACHMENTS (STEP 13)
  * FileHandler     UPLOAD_*, DOWNLOAD_*                            (STEP 14, 15)
  * ChatHandler     SEND_CHAT, GET_CHAT_HISTORY                     (STEP 16)
- * CallHandler     CALL_INVITE, CALL_RESPOND, CALL_END             (STEP 17)
+ * CallHandler     CALL_INVITE, CALL_RESPOND, CALL_END, CALL_MEDIA_STATE (STEP 17)
  * </pre>
  * Rule: a handler never touches sockets directly. It returns OK data or throws
  * ProtocolException, and pushes events only through OnlineRegistry.

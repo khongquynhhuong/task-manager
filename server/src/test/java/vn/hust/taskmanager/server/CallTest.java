@@ -105,6 +105,28 @@ class CallTest {
     }
 
     @Test
+    void mediaStateForwardedToPeer() {                                   // A5
+        req(alice, "CALL_INVITE|1|bob");
+        assertCode(506, req(alice, "CALL_MEDIA_STATE|1|VIDEO|OFF"));      // E11 still RINGING
+        ok(req(bob, "CALL_RESPOND|1|ACCEPT"));
+        alice.sent.clear();
+        bob.sent.clear();
+
+        assertEquals("1", ok(req(bob, "CALL_MEDIA_STATE|1|VIDEO|OFF"))[1]);
+        assertEquals(List.of("EVT|CALL_MEDIA_STATE|1|VIDEO|OFF"), alice.sent);
+        assertTrue(bob.sent.isEmpty());                                  // only the OTHER side is told
+        ok(req(alice, "CALL_MEDIA_STATE|1|AUDIO|OFF"));
+        assertEquals(List.of("EVT|CALL_MEDIA_STATE|1|AUDIO|OFF"), bob.sent);
+        ok(req(bob, "CALL_MEDIA_STATE|1|VIDEO|ON"));
+        assertEquals("EVT|CALL_MEDIA_STATE|1|VIDEO|ON", alice.sent.get(1));
+
+        assertCode(407, req(carol, "CALL_MEDIA_STATE|1|VIDEO|OFF"));     // E11 not a participant
+        assertCode(102, req(bob, "CALL_MEDIA_STATE|1|SCREEN|OFF"));      // bad enum
+        ok(req(bob, "CALL_END|1|HANG_UP"));
+        assertCode(407, req(bob, "CALL_MEDIA_STATE|1|VIDEO|ON"));        // E11 call gone
+    }
+
+    @Test
     void rejectAndCancel() {
         req(alice, "CALL_INVITE|1|bob");
         ok(req(bob, "CALL_RESPOND|1|REJECT"));

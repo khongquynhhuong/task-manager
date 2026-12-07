@@ -438,7 +438,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
                     long id = Long.parseLong(evt.field(0));
                     if (call == null) call = CallWindow.incoming(this, id, evt.field(2));
                 }
-                case "CALL_ACCEPTED", "CALL_REJECTED", "CALL_ENDED" -> {
+                case "CALL_ACCEPTED", "CALL_REJECTED", "CALL_ENDED", "CALL_MEDIA_STATE" -> {
                     if (call != null) call.onEvent(evt);
                 }
                 case "MEMBER_JOINED" -> {          // UC-08 step 4

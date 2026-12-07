@@ -157,6 +157,24 @@ public class CallManager {
         peer.send(MessageCodec.event("CALL_ENDED", Long.toString(callId), peerReason));
     }
 
+    /**
+     * A5: mute / camera on-off. Only forwarded to the other participant; the server keeps no copy
+     * (media of that kind simply stops on UDP). 407 if the call is gone or the sender is not in it
+     * (same as CALL_END, so callIds cannot be probed), 506 if the call is still RINGING (E11).
+     */
+    public synchronized void mediaState(Session session, long callId, String kind, String state)
+            throws ProtocolException {
+        Call call = calls.get(callId);
+        if (call == null || (call.caller != session && call.callee != session)) {
+            throw new ProtocolException(ErrorCode.CALL_NOT_FOUND, "call no longer exists");          // E11
+        }
+        if (call.state != State.ACTIVE) {
+            throw new ProtocolException(ErrorCode.INVALID_CALL_STATE, "call is not active");        // E11
+        }
+        Session peer = call.caller == session ? call.callee : call.caller;
+        peer.send(MessageCodec.event("CALL_MEDIA_STATE", Long.toString(callId), kind, state));
+    }
+
     /** E10 / UC-19 step 2: the session logged out, closed or missed PING -> peer gets PEER_DISCONNECTED. */
     public synchronized void endForSession(Session session) {
         for (Call call : calls.values().toArray(new Call[0])) {

@@ -11,7 +11,7 @@ import vn.hust.taskmanager.server.Session;
 import vn.hust.taskmanager.server.db.Database;
 
 /**
- * UC-18 signalling over TCP: CALL_INVITE, CALL_RESPOND, CALL_END.
+ * UC-18 signalling over TCP: CALL_INVITE, CALL_RESPOND, CALL_END, CALL_MEDIA_STATE.
  * Database checks (project, membership) here; call state lives in CallManager.
  * Media itself never goes over TCP: it goes over UDP through UdpRelay.
  */
@@ -28,6 +28,7 @@ public final class CallHandler {
         dispatcher.register(Command.CALL_INVITE, this::invite);
         dispatcher.register(Command.CALL_RESPOND, this::respond);
         dispatcher.register(Command.CALL_END, this::end);
+        dispatcher.register(Command.CALL_MEDIA_STATE, this::mediaState);
     }
 
     /** REQ|id|CALL_INVITE|projectId|calleeUsername -> RES|id|OK|callId (+ EVT|CALL_INCOMING to the callee) */
@@ -65,6 +66,13 @@ public final class CallHandler {
     List<String> end(Session session, Message request) throws ProtocolException {
         long callId = Long.parseLong(request.field(0));
         calls.end(session, callId, request.field(1));
+        return List.of(Long.toString(callId));
+    }
+
+    /** REQ|id|CALL_MEDIA_STATE|callId|kind|state -> RES|id|OK|callId (+ EVT|CALL_MEDIA_STATE to the other side) */
+    List<String> mediaState(Session session, Message request) throws ProtocolException {
+        long callId = Long.parseLong(request.field(0));
+        calls.mediaState(session, callId, request.field(1), request.field(2));
         return List.of(Long.toString(callId));
     }
 }
