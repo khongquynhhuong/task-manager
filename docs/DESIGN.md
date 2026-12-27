@@ -991,6 +991,10 @@ REQ|<requestId>|GET_CHAT_HISTORY|<projectId>|<beforeMessageId>|<limit>        (6
 
 **Main flow — open the chat**
 
+Triggered in two cases:
+- the user opens a project (the chat history loads with the other tabs; selecting the Chat tab later sends nothing, it only clears the unread badge);
+- the client reconnects while a project is open (the history is reloaded from the newest message).
+
 1. *Client* sends `GET_CHAT_HISTORY|<projectId>|0|50`.
 2. *Server* checks the request; project exists; sender is a member → `RES|<requestId>|OK|<count>|<messageId>,<senderUsername>,<b64 content>,<timestamp>|...` (newest first).
 3. *Client* shows them oldest at the top.
