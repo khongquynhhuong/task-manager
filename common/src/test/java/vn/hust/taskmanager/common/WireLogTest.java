@@ -82,9 +82,11 @@ class WireLogTest {
             WireLog.sent("127.0.0.1:53122", "alice", "RES|5|OK|3");
             WireLog.received("127.0.0.1:53122", null, "REQ|1|PING");   // heartbeat: not printed
             WireLog.received("127.0.0.1:53122", null, "REQ|2|GET_PROJECTS");
+            WireLog.socket("-", "accept() -> new connection 127.0.0.1:53122");  // before login: not printed
             WireLog.socket("ServerSocket bound to 0.0.0.0:5000, waiting in accept()");
             WireLog.udp(true, "127.0.0.1:61001", "alice", "REGISTER_OK|7", 13);
             WireLog.call("call 7 RINGING alice -> bob");
+            WireLog.socket("alice", "close 127.0.0.1:53122");          // after login: printed
             WireLog.flush();
         } finally {
             System.setOut(old);
@@ -96,6 +98,7 @@ class WireLogTest {
         assertTrue(lines[2].matches(time + "\\[SOCK\\] ServerSocket bound .*"), lines[2]);
         assertTrue(lines[3].matches(time + "\\[UDP\\] .* << REGISTER_OK\\|7  \\(13 bytes\\)"), lines[3]);
         assertTrue(lines[4].matches(time + "\\[CALL\\] call 7 RINGING alice -> bob"), lines[4]);
+        assertTrue(lines[5].matches(time + "\\[SOCK\\] close 127\\.0\\.0\\.1:53122"), lines[5]);
     }
 
     @Test

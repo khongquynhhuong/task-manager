@@ -42,7 +42,8 @@ public class TcpServer {
                 clientCounter++;
                 ClientHandler handler = new ClientHandler(socket, dispatcher, online);
                 String threadName = "client-" + clientCounter;
-                WireLog.socket("accept() -> new connection " + handler.peer() + ", thread " + threadName);
+                // "-": nobody is logged in yet, so this line is shown only with WIRELOG_PING=1
+                WireLog.socket("-", "accept() -> new connection " + handler.peer() + ", thread " + threadName);
 
                 // One thread per client, so this loop goes back to accept() at once
                 // while the handler blocks in read() for its own client.

@@ -40,7 +40,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Heartbeat lines (REQ|n|PING and RES|n|OK|PONG, every 15 s per client) are NOT printed,
  * so they do not bury the interesting lines. To show them (e.g. to demo UC-03), start the
- * program with the environment variable WIRELOG_PING=1:
+ * program with the environment variable WIRELOG_PING=1 (it also shows the [SOCK] lines of
+ * connections that are not logged in yet: accept, connect, close... hidden by default):
  *   WIRELOG_PING=1 ./scripts/run-server.sh
  *
  * Thread-safe and never blocking: a caller only stamps the time and puts the line in a queue;
@@ -63,7 +64,7 @@ public final class WireLog {
     private static Thread writer;                                 // started by the first line
 
     private static volatile BufferedWriter file; // null = terminal only
-    /** Print PING / PONG lines too (environment variable WIRELOG_PING=1). */
+    /** Print PING / PONG and the [SOCK] lines before login too (environment variable WIRELOG_PING=1). */
     private static final boolean SHOW_HEARTBEAT = "1".equals(System.getenv("WIRELOG_PING"));
     private static final java.util.regex.Pattern HEARTBEAT =
             java.util.regex.Pattern.compile("REQ\\|\\d+\\|PING|RES\\|\\d+\\|OK\\|PONG");
@@ -91,6 +92,15 @@ public final class WireLog {
     /** Socket life-cycle: bind, accept, connect, close, timeout, reconnect... */
     public static void socket(String text) {
         print("[SOCK] " + text);
+    }
+
+    /**
+     * Socket life-cycle of ONE client connection. user = username or "-" before login.
+     * Before login the line is printed only with WIRELOG_PING=1, like the heartbeat.
+     */
+    public static void socket(String user, String text) {
+        if (!SHOW_HEARTBEAT && (user == null || "-".equals(user))) return;
+        socket(text);
     }
 
     /** Call state changes (UC-18): RINGING, ACTIVE, removed, ended on this client. */

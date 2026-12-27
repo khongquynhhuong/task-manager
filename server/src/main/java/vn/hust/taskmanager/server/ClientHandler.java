@@ -79,16 +79,16 @@ public class ClientHandler implements Runnable {
                     send(after);
                 }
             }
-            WireLog.socket("read() returned -1 -> " + peer + " closed the connection");
+            WireLog.socket(user(), "read() returned -1 -> " + peer + " closed the connection");
         } catch (SocketTimeoutException e) {
-            WireLog.socket("idle " + Protocol.SERVER_IDLE_TIMEOUT_MS / 1000 + " s -> close " + peer);
+            WireLog.socket(user(), "idle " + Protocol.SERVER_IDLE_TIMEOUT_MS / 1000 + " s -> close " + peer);
         } catch (LineTooLongException e) {
             // 14.0 step 1: answer 100 and close; the rest of the huge line is never read.
             send(MessageCodec.error(0, ErrorCode.MALFORMED_MESSAGE, e.getMessage()));
             WireLog.socket(peer + " sent a line over 128 KB -> close");
         } catch (IOException e) {
             // e.g. "Connection reset": the client vanished without a clean close
-            if (!closed) WireLog.socket("read error from " + peer + ": " + e.getMessage());
+            if (!closed) WireLog.socket(user(), "read error from " + peer + ": " + e.getMessage());
         } finally {
             close("end of connection");
             // UC-19 A1 / UC-03 E2: same clean-up as LOGOUT (end the call, leave the online map)
@@ -133,7 +133,7 @@ public class ClientHandler implements Runnable {
             out.flush(); // push it to the network now, do not wait for the buffer to fill
             WireLog.sent(peer, user(), line);
         } catch (IOException e) {
-            WireLog.socket("write error to " + peer + ": " + e.getMessage());
+            WireLog.socket(user(), "write error to " + peer + ": " + e.getMessage());
             close("write failed");
         }
     }
@@ -150,7 +150,7 @@ public class ClientHandler implements Runnable {
         } catch (IOException ignored) {
             // nothing more we can do
         }
-        WireLog.socket("close " + peer + " (" + reason + ")");
+        WireLog.socket(user(), "close " + peer + " (" + reason + ")");
     }
 
     /** "ip:port" of the client, for logs. */

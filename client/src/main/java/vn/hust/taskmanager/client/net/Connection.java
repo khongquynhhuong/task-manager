@@ -62,7 +62,7 @@ public class Connection {
         socket.connect(new InetSocketAddress(host, port), (int) Protocol.CLIENT_REQUEST_TIMEOUT_MS);
         peer = host + ":" + port;
         out = socket.getOutputStream();
-        WireLog.socket("connect() -> " + peer + " ok, local port " + socket.getLocalPort());
+        WireLog.socket(user, "connect() -> " + peer + " ok, local port " + socket.getLocalPort());
 
         // read() blocks, so it gets its own thread; the caller (console / UI) stays free.
         // Daemon = it does not keep the program alive after main() ends.
@@ -166,7 +166,7 @@ public class Connection {
         } catch (IOException ignored) {
             // already closed
         }
-        WireLog.socket("connection to " + peer + " ended (" + reason + ")");
+        WireLog.socket(user, "connection to " + peer + " ended (" + reason + ")");
         IOException lost = new IOException("connection lost");
         pending.values().forEach(f -> f.completeExceptionally(lost));
         pending.clear();
@@ -198,7 +198,7 @@ public class Connection {
             if (closed) return;
             closed = true;
         }
-        WireLog.socket("close " + peer + " (by client)"); // log first: the reader logs right after
+        WireLog.socket(user, "close " + peer + " (by client)"); // log first: the reader logs right after
         try {
             socket.close(); // also wakes the reader thread blocked in readLine()
         } catch (IOException ignored) {
