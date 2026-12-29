@@ -3,7 +3,10 @@ package vn.hust.taskmanager.client;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -34,6 +37,7 @@ import vn.hust.taskmanager.common.Base64Url;
 import vn.hust.taskmanager.common.Command;
 import vn.hust.taskmanager.common.ErrorCode;
 import vn.hust.taskmanager.common.Message;
+import vn.hust.taskmanager.common.Protocol;
 import vn.hust.taskmanager.common.ProtocolException;
 import vn.hust.taskmanager.common.WireLog;
 
@@ -71,8 +75,9 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     private volatile Connection conn;
     /** "ip:port" of the server: --server ip:port (run-client.sh / .bat), default 127.0.0.1:5000. */
     private String serverAddress = "127.0.0.1:5000";
-    private String host;
-    private int port;
+    private volatile String host;
+    private volatile int port;
+    private final Object connectLock = new Object();
     private final Heartbeat heartbeat = new Heartbeat(this);
     private volatile boolean sessionReplaced = false;
 
@@ -140,6 +145,34 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         });
         showLogin(null);
         stage.show();
+        keepConnectedBeforeLogin();
+    }
+
+    /**
+     * Connects as soon as the window opens (so accept() / connect() is logged once per client),
+     * then PING every 15 s while nobody is logged in (UC-03: allowed in any state). Without it the
+     * server would close the idle connection after 45 s and Log in would open a second one.
+     * After login the Heartbeat takes over. If the server is not running yet, the next tick tries again.
+     */
+    private void keepConnectedBeforeLogin() {
+        String[] hp = serverAddress.split(":");
+        int serverPort;
+        try {
+            serverPort = Integer.parseInt(hp[1]);
+        } catch (RuntimeException e) {
+            return;                                     // bad address: LoginView shows the message
+        }
+        Runnable tick = () -> {
+            if (username != null) return;
+            ensureConnected(hp[0], serverPort).thenRun(() -> {
+                Connection c = conn;
+                if (username == null && c != null) c.send(Command.PING);
+            });
+        };
+        tick.run();
+        Timeline timer = new Timeline(new KeyFrame(Duration.millis(Protocol.PING_INTERVAL_MS), e -> tick.run()));
+        timer.setCycleCount(Animation.INDEFINITE);
+        timer.play();
     }
 
     public static void main(String[] args) {
@@ -252,23 +285,29 @@ public class ClientApp extends Application implements Heartbeat.Owner {
 
     /**
      * Opens a new connection if there is none (or the address changed). connect() blocks up to
-     * 10 s, so it runs on a background thread, never on the JavaFX thread.
+     * 10 s, so it runs on a background thread, never on the JavaFX thread. connectLock: when the
+     * window has just opened and the user already presses Log in, both share one connection.
      */
     public CompletableFuture<Void> ensureConnected(String host, int port) {
-        Connection current = conn;
-        if (current != null && current.isConnected() && host.equals(this.host) && port == this.port) {
-            return CompletableFuture.completedFuture(null);
-        }
+        if (connectedTo(host, port)) return CompletableFuture.completedFuture(null);
         return CompletableFuture.runAsync(() -> {
-            try {
-                if (current != null) current.close();
-                conn = openConnection(host, port);
-                this.host = host;
-                this.port = port;
-            } catch (Exception e) {
-                throw new java.util.concurrent.CompletionException(e);
+            synchronized (connectLock) {
+                if (connectedTo(host, port)) return;    // the other caller has just connected
+                try {
+                    if (conn != null) conn.close();
+                    conn = openConnection(host, port);
+                    this.host = host;
+                    this.port = port;
+                } catch (Exception e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
             }
         });
+    }
+
+    private boolean connectedTo(String host, int port) {
+        Connection c = conn;
+        return c != null && c.isConnected() && host.equals(this.host) && port == this.port;
     }
 
     private Connection openConnection(String host, int port) throws java.io.IOException {
@@ -286,9 +325,8 @@ public class ClientApp extends Application implements Heartbeat.Owner {
             if (username != null && !sessionReplaced) {
                 heartbeat.connectionLost();                // logged in: reconnect (UC-03 E1)
             }
-            // Not logged in (Register / Log in screen): nothing to show. The server closes a
-            // connection after 45 s without a message (UC-03 E2) and there is no PING before login,
-            // so this is normal; the next Register / Log in opens a new connection (ensureConnected).
+            // Not logged in (Register / Log in screen): nothing to show. The next
+            // tick of keepConnectedBeforeLogin() or the next Log in opens a new connection.
         });
         c.connect(host, port);
         return c;

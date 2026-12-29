@@ -62,7 +62,7 @@ public class Connection {
         socket.connect(new InetSocketAddress(host, port), (int) Protocol.CLIENT_REQUEST_TIMEOUT_MS);
         peer = host + ":" + port;
         out = socket.getOutputStream();
-        WireLog.socket(user, "connect() -> " + peer + " ok, local port " + socket.getLocalPort());
+        WireLog.socket("connect() -> " + peer + " ok, local port " + socket.getLocalPort());
 
         // read() blocks, so it gets its own thread; the caller (console / UI) stays free.
         // Daemon = it does not keep the program alive after main() ends.

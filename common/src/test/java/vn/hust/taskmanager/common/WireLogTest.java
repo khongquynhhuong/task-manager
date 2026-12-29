@@ -90,7 +90,7 @@ class WireLogTest {
             WireLog.sent("127.0.0.1:53122", "alice", "RES|5|OK|3");
             WireLog.received("127.0.0.1:53122", null, "REQ|1|PING");   // heartbeat: not printed
             WireLog.received("127.0.0.1:53122", null, "REQ|2|GET_PROJECTS");
-            WireLog.socket("-", "accept() -> new connection 127.0.0.1:53122");  // before login: not printed
+            WireLog.socket("-", "close 127.0.0.1:53122");              // before login: not printed
             WireLog.socket("ServerSocket bound to 0.0.0.0:5000, waiting in accept()");
             WireLog.udp(true, "127.0.0.1:61001", "alice", "REGISTER_OK|7", 13);
             WireLog.call("call 7 RINGING alice -> bob");

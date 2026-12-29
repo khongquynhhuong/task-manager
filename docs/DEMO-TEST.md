@@ -52,7 +52,7 @@ Log đầu tiên ở T1:
 | 1.4 | T3: đăng ký lại `alice` | `>> RES\|..\|ERROR\|201\|...` → giao diện báo "Username already taken" |
 | 1.5 | T3: đăng nhập bob sai mật khẩu | `ERROR\|202`, ô mật khẩu bị xoá |
 
-- [ ] (Chỉ khi server chạy với `WIRELOG_PING=1`) Trước 1.1 có `[SOCK] accept() -> new connection ..., thread client-N`: mỗi client một thread.
+- [ ] Trước 1.1 có `[SOCK] accept() -> new connection ..., thread client-N`: mỗi client một thread.
 - [ ] Giải thích: mật khẩu Base64URL ≠ mã hoá, log in `***`; server lưu PBKDF2 + salt.
 
 ## 2. Heartbeat (UC-03)

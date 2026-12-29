@@ -362,7 +362,7 @@ REQ|<requestId>|LOGIN|<username>|<b64 password>
 2. *Server* checks the request, loads the user, compares PBKDF2(password, salt) with the stored hash.
 3. *Server* marks the session AUTHENTICATED, adds `username → connection` to the online map.
 4. *Server* → `RES|<requestId>|OK|<userId>|<b64 displayName>`
-5. *Client* opens the project list (UC-04) and starts PING every 15 s (UC-03).
+5. *Client* opens the project list (UC-04); PING continues every 15 s (UC-03).
 
 **Alternative flows**
 
@@ -392,7 +392,7 @@ REQ|<requestId>|PING
 
 **Main flow**
 
-1. *Client* timer sends PING every 15 s.
+1. *Client* timer sends PING every 15 s from the moment it is connected, before login too.
 2. *Server* → `RES|<requestId>|OK|PONG` and notes the time of the last message from this connection.
 
 **Alternative flows**
@@ -1119,7 +1119,7 @@ No parameters. Client check: if a call or an upload is running, ask “End the c
 1. *Client* sends LOGOUT.
 2. *Server* checks the request; ends the user’s call if any (peer gets `EVT|CALL_ENDED|<callId>|PEER_DISCONNECTED`), deletes the session’s open uploads, removes the user from the online map, sets the session to logged out.
 3. *Server* → `RES|<requestId>|OK`
-4. *Client* stops PING, clears data and credentials from memory, shows the login screen.
+4. *Client* clears data and credentials from memory, shows the login screen.
 
 **Alternative flows**
 
