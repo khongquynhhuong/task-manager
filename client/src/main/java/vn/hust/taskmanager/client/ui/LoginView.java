@@ -135,6 +135,7 @@ public class LoginView extends VBox {
 
     private void submit() {
         error.setText("");
+        error.getStyleClass().setAll("label", "error-text");   // red again after a green success message
         // UC-01 A1 / UC-02: the client lower-cases the username before checking and sending
         String user = username.getText().trim().toLowerCase();
         username.setText(user);
@@ -206,6 +207,7 @@ public class LoginView extends VBox {
             setMode(false);                                 // UC-01 step 4: open Log in, username filled
             password.clear();
             confirm.clear();
+            error.getStyleClass().setAll("label", "success-text"); // not an error: green
             error.setText("Registration successful, please log in");
         }, fail -> {
             if (!retryOnClosed(fail, retry)) error.setText(fail.text());
