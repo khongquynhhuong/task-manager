@@ -36,11 +36,11 @@ public class LoginView extends VBox {
     private final GridPane form = new GridPane();
     private boolean registerMode = false;
 
-    public LoginView(ClientApp app, String serverAddress, String info) {
+    public LoginView(ClientApp app, String serverAddress, String info, boolean success) {
         this.app = app;
         this.server = serverAddress;
         title.getStyleClass().add("title");
-        error.getStyleClass().add("error-text");
+        error.getStyleClass().add(success ? "success-text" : "error-text");
         error.setWrapText(true);
         if (info != null) error.setText(info);
         form.setHgap(10);

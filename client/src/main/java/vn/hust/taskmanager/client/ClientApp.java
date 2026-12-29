@@ -155,6 +155,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
     }
 
     public void showLogin(String info) {
+        showLogin(info, false);
+    }
+
+    /** success: the info text is good news (green), e.g. after a normal log out; otherwise red. */
+    private void showLogin(String info, boolean success) {
         leaveProjectList();
         userLabel.setText("");
         logoutButton.setVisible(false);
@@ -162,7 +167,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         stage.setTitle("Task Manager - Log in");
         // StackPane keeps the login card in the middle; the padding keeps it off the window edge
         javafx.scene.layout.StackPane center = new javafx.scene.layout.StackPane(
-                new LoginView(this, serverAddress, info));
+                new LoginView(this, serverAddress, info, success));
         center.setPadding(new Insets(16));
         setScreen(center);
         clearStatus();
@@ -358,7 +363,7 @@ public class ClientApp extends Application implements Heartbeat.Owner {
         heartbeat.stop(); // step 4: stop PING now, the user is leaving
         Consumer<Object> done = x -> {
             logoutLocally();
-            showLogin("You have logged out");
+            showLogin("You have logged out", true);
         };
         call(Command.LOGOUT, logoutButton, done::accept, done::accept);
     }
