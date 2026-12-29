@@ -28,7 +28,7 @@ Team: Khong Quynh Huong (20235944) · Ngo Minh Ngoc (20235984) · Network Progra
 | Requirement | Description |
 | --- | --- |
 | Client–Server Connection | Establish a client–server connection using sockets to enable communication between clients and the server. |
-| Message Logging | Log all messages received from clients and messages sent by the server for monitoring and debugging purposes. |
+| Message Logging | Log all messages received from clients and messages sent by the server for monitoring and debugging purposes. PING/PONG lines are hidden by default because they repeat every 15 s per client; starting the server with `WIRELOG_PING=1` logs every message. |
 | User Account Management and Authentication | Allow users to create accounts and authenticate themselves before accessing the application. |
 | Project Management | Allow users to create new projects and invite other members to join their projects. |
 | Task Creation and Assignment | Allow users to create tasks within a project and assign them to project members. |
@@ -45,12 +45,12 @@ Team: Khong Quynh Huong (20235944) · Ngo Minh Ngoc (20235984) · Network Progra
 - Client: Java + JavaFX (desktop GUI)
 - Server: Java + Socket API (multi-client)
 - Storage: SQLite/JDBC + server files
-- Media: Java-compatible capture/codec (TBD)
+- Media: webcam-capture library (camera), `javax.sound.sampled` from the JDK (microphone and speaker); video frames as JPEG 320×240, audio as PCM 16 kHz, 16-bit, mono
 
 **Transport & architecture**
 
 - TCP: accounts, projects, tasks, files, chat, call signaling
-- UDP (proposed): real-time audio/video via server relay
+- UDP: real-time audio/video via server relay
 - Central server: concurrent clients, request handling & message logging
 
 **Communication & protocol plan:** Client A (JavaFX) ⇄ Central Server (Java) ⇄ Client B (JavaFX). Clients never connect to each other directly.
@@ -188,7 +188,7 @@ Twenty use cases. UC-01 … UC-19 are numbered in the order a user meets them: a
 | UC-09 | Create Task | Project Owner | CREATE\_TASK | TASK\_CREATED |
 | UC-10 | Assign Task | Project Owner | ASSIGN\_TASK | TASK\_ASSIGNED |
 | UC-11 | View Gantt Chart | Project member | GET\_TASKS | (client refreshes on TASK\_\* events) |
-| UC-12 | View Task Details | Project member | GET\_TASK\_DESCRIPTION, GET\_COMMENTS, GET\_ATTACHMENTS | (client refreshes on COMMENT\_ADDED, FILE\_ATTACHED) |
+| UC-12 | View Task Details | Project member | GET\_TASK\_DESCRIPTION, GET\_COMMENTS, GET\_ATTACHMENTS | (client refreshes on COMMENT\_ADDED, FILE\_ATTACHED, FILE\_DELETED) |
 | UC-13 | Update Task Status | Assignee or Project Owner | UPDATE\_TASK\_STATUS | TASK\_STATUS\_CHANGED |
 | UC-14 | Add Comment | Project member | ADD\_COMMENT | COMMENT\_ADDED |
 | UC-15 | Attach File | Task assignee or Project Owner | UPLOAD\_START, UPLOAD\_CHUNK, UPLOAD\_END, UPLOAD\_ABORT | FILE\_ATTACHED |
@@ -206,7 +206,7 @@ How every field of every message is written and what values it may take. How the
 
 | Field type | Format | Example |
 | --- | --- | --- |
-| requestId | Positive integer chosen by the client, increasing per connection; echoed by the server | `17` |
+| requestId | Positive integer chosen by the client, increasing per connection; echoed by the server. `0` appears only in an ERROR response from the server, when the requestId of the line could not be read | `17` |
 | IDs (userId, projectId, taskId, …) | Positive integer assigned by the server | `42` |
 | username | Plain text, 3–32 chars, a–z 0–9 `_` `.` `-` | `alice` |
 | Free text (names, descriptions, comments, chat, file names, passwords) | Base64URL of UTF-8, no padding | `SOG7jW5n` |
@@ -289,7 +289,7 @@ These rules apply to every use case below.
 
 **Server** checks each request in this order and stops at the first failure:
 
-1. The request is at most 128 KB and matches the format `REQ|<requestId>|<COMMAND>|<parameters>` → else `100` (unknown command: `103`; over 128 KB: the connection is also closed).
+1. The request is at most 128 KB and matches the format `REQ|<requestId>|<COMMAND>|<parameters>` → else `100` (unknown command: `103`; over 128 KB: the connection is also closed). If the requestId itself cannot be read, the answer is `RES|0|ERROR|100|<b64 message>`.
 2. Session state allows the command → else `203` (log in first) or `204` (already logged in).
 3. Every field follows its rule in section 12 → else `100`, `101` or `102`.
 4. Business checks of the use case (existence, membership, role, state).
@@ -299,6 +299,8 @@ Each command runs in one database transaction; a database failure saves nothing 
 **Client** checks fields with the same rules before sending, disables the button until the response arrives, and treats no response within 10 s as a failure. If the connection drops, it reconnects, logs in again and reloads the screen.
 
 **Events:** after a change, the server sends an `EVT` to the other online members of the project (invitations and calls go only to the user concerned). The client handles events at any time, alongside responses.
+
+**Order of EVT and RES:** the use cases list the RES first because it answers the request. On the wire the server saves the change, sends the EVT to the other clients, then sends the RES to the sender, so the EVT comes first in the server log. The two lines go to different connections, so the order changes nothing for the clients. One exception: the pending INVITATION events of UC-02 A1 go to the same connection as the RES and are sent after it.
 
 ### UC-01 · Register Account
 
@@ -337,7 +339,7 @@ REQ|<requestId>|REGISTER|<username>|<b64 password>|<b64 displayName>
 | E4 | Connection is already logged in | ERROR 204 | Log out first (cannot happen from the UI) |
 | E5 | Database failure | Rollback, ERROR 900 | “Server error, please try again”, form kept |
 
-**Protocol design note:** password and display name are Base64URL because users may type `|`, spaces or Vietnamese; the username is plain because its character set is already safe and it keeps logs readable. The password is masked in the server log.
+**Protocol design note:** password and display name are Base64URL because users may type `|`, spaces or Vietnamese; the username is plain because its character set is already safe and it keeps logs readable. The password is masked in the server log, also when the line has the wrong number of fields.
 
 ### UC-02 · Log in
 
@@ -352,7 +354,7 @@ REQ|<requestId>|LOGIN|<username>|<b64 password>
 | Field | Rule | Client check | Server code |
 | --- | --- | --- | --- |
 | username | Required; username rule; lower-cased by the client | Inline error | 101 · 102 |
-| password | Required; b64; 1–64 characters (length rule is not re-checked, so an old account is never locked out) | Not empty | 101 · 100 |
+| password | Required; b64; 1–64 characters (the minimum of 8 is not re-checked, so an old account is never locked out) | Not empty | 101 · 100 · 102 |
 
 **Main flow**
 
@@ -364,7 +366,7 @@ REQ|<requestId>|LOGIN|<username>|<b64 password>
 
 **Alternative flows**
 
-- A1 — User has pending invitations: right after the OK the server sends one `EVT|INVITATION|<invitationId>|<projectId>|<b64 projectName>|<ownerUsername>` per invitation; the client shows a badge / dialog.
+- A1 — User has pending invitations: right after the OK the server sends one `EVT|INVITATION|<invitationId>|<projectId>|<b64 projectName>|<ownerUsername>` per invitation; the client shows them in the Invitations panel of the project list and, inside a project, as a counter on the “My projects” button.
 - A2 — Same user already online on another connection: the server sends `EVT|SESSION_REPLACED` to the old connection, ends its call and uploads, closes it, then continues the main flow (newest login wins). The old client shows “You signed in on another device”.
 
 **Exception flows**
@@ -508,9 +510,9 @@ online = 1 or 0. Client checks count, 4 sub-fields, role and online values.
 
 **Main flow**
 
-1. *Client* sends GET\_MEMBERS when the project opens.
+1. *Client* sends GET\_MEMBERS when the project opens and each time the Members or Call tab is opened.
 2. *Server* checks the request; project exists; sender is a member; reads members and looks each up in the online map → response above (owner first, then by username).
-3. *Client* shows the list; the online flag enables the Call button (UC-18); the list is used to pick an assignee (UC-10).
+3. *Client* shows the list; the online flag enables the Call button in the Call tab (UC-18); the list is used to pick an assignee (UC-10).
 
 **Alternative flows**
 
@@ -548,7 +550,7 @@ REQ|<requestId>|INVITE_MEMBER|<projectId>|<username>
 2. *Server* checks the request; project exists; sender is a member and OWNER; target user exists, is not the sender, not a member, has no pending invitation to this project.
 3. *Server* inserts the invitation (PENDING) → `RES|<requestId>|OK|<invitationId>`
 4. *Server* → invitee, if online: `EVT|INVITATION|<invitationId>|<projectId>|<b64 projectName>|<ownerUsername>`
-5. *Client (owner)* shows “Invitation sent”; *client (invitee)* shows the invitation.
+5. *Client (owner)* shows “Invitation sent”; *client (invitee)* shows the invitation (inside a project: a notice and a counter on the “My projects” button).
 
 **Alternative flows**
 
@@ -775,7 +777,7 @@ The client checks the description response: exactly 1 field, valid Base64URL, lo
 **Alternative flows**
 
 - A1 — No description / no comments / no files: `RES|<requestId>|OK|` (empty field) / count 0 → “No description” / “No comments yet” / “No files”.
-- A2 — While the task is open, `COMMENT_ADDED` and `FILE_ATTACHED` events update it without a new request.
+- A2 — While the task is open, `COMMENT_ADDED`, `FILE_ATTACHED` and `FILE_DELETED` events update it without a new request.
 
 **Exception flows**
 
@@ -887,12 +889,12 @@ REQ|<requestId>|UPLOAD_ABORT|<uploadId>                                         
 | --- | --- | --- | --- |
 | taskId | Required; ID | From the open task; Select file shown only to the task’s assignee and the owner | 101 · 102 |
 | fileName | Required; b64; 1–255 characters; no / or \\ ; not . or .. ; no control characters | Checked after the file is picked | 101 · 100 · 102 |
-| fileSize | Required; integer 1 … 10,485,760 | Picker refuses larger files | 102 (0 or not a number) · 601 (too large) |
-| totalChunks | Required; integer = ceil(fileSize / 65,536) | Computed, never typed | 102 |
-| uploadId | Required; ID; must belong to this session | From UPLOAD\_START’s OK | 102 · 406 |
-| chunkIndex | Required; integer 0 … totalChunks − 1 | Loop counter | 102 · 602 |
-| data | Required; b64; decoded size 65,536 (last chunk: the remainder) | Read from the file | 100 · 602 |
-| sha256Hex | Required; exactly 64 characters 0–9 a–f | Computed from the file | 102 |
+| fileSize | Required; integer 1 … 10,485,760 | Picker refuses larger files | 101 · 102 (0 or not a number) · 601 (too large) |
+| totalChunks | Required; integer = ceil(fileSize / 65,536) | Computed, never typed | 101 · 102 |
+| uploadId | Required; ID; must belong to this session | From UPLOAD\_START’s OK | 101 · 102 · 406 |
+| chunkIndex | Required; integer 0 … totalChunks − 1 | Loop counter | 101 · 102 · 602 |
+| data | Required; b64; decoded size 65,536 (last chunk: the remainder) | Read from the file | 101 · 100 · 602 |
+| sha256Hex | Required; exactly 64 characters 0–9 a–f | Computed from the file | 101 · 102 |
 
 **Main flow**
 
@@ -943,7 +945,7 @@ REQ|<requestId>|DOWNLOAD_CHUNK|<fileId>|<chunkIndex>          (5 fields)
 | Field | Rule | Client check | Server code |
 | --- | --- | --- | --- |
 | fileId | Required; ID | From the attachment list | 101 · 102 |
-| chunkIndex | Required; integer 0 … totalChunks − 1 | Loop counter | 102 · 602 |
+| chunkIndex | Required; integer 0 … totalChunks − 1 | Loop counter | 101 · 102 · 602 |
 
 **Main flow**
 
@@ -986,8 +988,8 @@ REQ|<requestId>|GET_CHAT_HISTORY|<projectId>|<beforeMessageId>|<limit>        (6
 | --- | --- | --- | --- |
 | projectId | Required; ID | From the open project | 101 · 102 |
 | content | Required; b64; long text 1–2000 after trim | Send disabled when empty; counter | 101 · 100 · 102 |
-| beforeMessageId | Required; integer ≥ 0 (0 = newest) | 0 first, then the oldest messageId shown | 102 |
-| limit | Required; integer 1–100 | Always 50 | 102 |
+| beforeMessageId | Required; integer ≥ 0 (0 = newest) | 0 first, then the oldest messageId shown | 101 · 102 |
+| limit | Required; integer 1–100 | Always 50 | 101 · 102 |
 
 **Main flow — open the chat**
 
@@ -1054,8 +1056,8 @@ MEDIA|<callId>|<mediaToken>|<kind>|<seq>|<timestamp>|<part>|<totalParts>|<b64 pa
 | projectId | Required; ID | From the open project | 101 · 102 |
 | calleeUsername | Required; username rule | Picked from online members (UC-06); Call button disabled for offline ones and for yourself | 101 · 102 |
 | callId | Required; ID | From the call events | 101 · 102 |
-| decision | Required; enum ACCEPT or REJECT | From the button | 102 |
-| reason | Required; enum HANG\_UP or MEDIA\_FAILED | Set by the client | 102 |
+| decision | Required; enum ACCEPT or REJECT | From the button | 101 · 102 |
+| reason | Required; enum HANG\_UP or MEDIA\_FAILED | Set by the client | 101 · 102 |
 | kind (CALL\_MEDIA\_STATE) | Required; enum AUDIO or VIDEO | From the Mute / Camera off button | 101 · 102 |
 | state | Required; enum ON or OFF | From the Mute / Camera off button | 101 · 102 |
 | mediaToken | 22-character random string issued by the server | From CALL\_RESPOND OK / CALL\_ACCEPTED | UDP: drop |
@@ -1093,7 +1095,7 @@ MEDIA|<callId>|<mediaToken>|<kind>|<seq>|<timestamp>|<part>|<totalParts>|<b64 pa
 | E5 | Caller not a member / project gone | ERROR 301 / 402 | Back to project list |
 | E6 | Respond or end a call that no longer exists (both hang up at once; accept just as 30 s expires) | ERROR 407 | Ignore, call already shown as ended |
 | E7 | CALL\_RESPOND by someone who is not the callee, or call not RINGING | ERROR 506 | Ignore |
-| E8 | No REGISTER\_OK within 1 s | No reply sent (bad or lost REGISTER) | Resend every 1 s; after 5 tries sends CALL\_END and shows “Call failed” |
+| E8 | No REGISTER\_OK within 1 s | No reply sent (bad or lost REGISTER) | Resend every 1 s; after 5 tries sends CALL\_END with reason MEDIA\_FAILED and shows “Call failed”; the other side gets CALL\_ENDED with reason MEDIA\_FAILED |
 | E9 | MEDIA with wrong token, wrong address, or for an ended call | Dropped and logged | — |
 | E10 | A participant disconnects, logs out, or misses PING | Call removed | Other side gets CALL\_ENDED with reason PEER\_DISCONNECTED |
 | E11 | CALL\_MEDIA\_STATE for a call that no longer exists or by a non-participant (407); for a call still RINGING (506) | ERROR 407 / 506 | Ignore (the call window is closing, or media has not started yet) |

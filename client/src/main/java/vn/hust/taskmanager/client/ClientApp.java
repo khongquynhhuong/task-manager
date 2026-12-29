@@ -472,6 +472,11 @@ public class ClientApp extends Application implements Heartbeat.Owner {
                     if (invitations.stream().noneMatch(i -> i.id() == id)) { // may come again after a reconnect
                         invitations.add(new Invitation(id, Long.parseLong(evt.field(1)),
                                 Base64Url.decodeText(evt.field(2)), evt.field(3)));
+                        // UC-07 step 5: the invitations panel is on the project list; inside a project
+                        // show a notice (the "< My projects" button also counts them)
+                        if (projectView != null) {
+                            showInfo(evt.field(3) + " invited you to a project - see My projects");
+                        }
                     }
                 }
                 case "INVITATION_DECLINED" ->      // UC-08 A1: only the owner gets it

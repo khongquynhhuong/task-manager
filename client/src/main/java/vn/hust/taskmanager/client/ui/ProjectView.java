@@ -1,5 +1,6 @@
 package vn.hust.taskmanager.client.ui;
 
+import javafx.beans.binding.Bindings;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
@@ -41,7 +42,11 @@ public class ProjectView extends BorderPane {
         // A1: the owner's "Create task" button in an empty Gantt chart opens the Tasks tab
         this.gantt = new GanttTab(app, projectId, isOwner(), tasks, () -> tabs.getSelectionModel().select(tasksTab));
 
-        Button back = new Button("< My projects");
+        Button back = new Button();
+        back.textProperty().bind(Bindings.createStringBinding(() -> {   // UC-02 A1: badge for pending invitations
+            int n = app.invitations().size();
+            return n == 0 ? "< My projects" : "< My projects (" + n + " invitation" + (n > 1 ? "s" : "") + ")";
+        }, app.invitations()));
         back.setOnAction(e -> app.showProjects());
         Label title = new Label(name);
         title.getStyleClass().add("title");
@@ -53,14 +58,18 @@ public class ProjectView extends BorderPane {
         setTop(header);
 
         Tab ganttTab = new Tab("Gantt", scroll(gantt));
+        Tab membersTab = new Tab("Members", scroll(members));
         tabs.getTabs().addAll(
                 tasksTab,
                 ganttTab,
-                new Tab("Members", scroll(members)),
+                membersTab,
                 chatTab = new Tab("Chat", scroll(chat)),
                 callTab = new Tab("Call", scroll(call)));
         callTab.setOnSelectionChanged(e -> {                  // UC-18: fresh online flags from GET_MEMBERS
             if (callTab.isSelected()) call.reload();
+        });
+        membersTab.setOnSelectionChanged(e -> {               // UC-06 A2: online flags refreshed when opened
+            if (membersTab.isSelected()) members.reload();
         });
         gantt.setOnOpenTask(t -> {                            // click a bar -> its details in the Tasks tab
             tabs.getSelectionModel().select(tasksTab);

@@ -25,6 +25,14 @@ class WireLogTest {
     }
 
     @Test
+    void masksPasswordWhenTheFieldCountIsWrong() {
+        String pw = Base64Url.encodeText("secret123");
+        assertEquals("REQ|1|LOGIN|alice|***|***", WireLog.describeTcp("REQ|1|LOGIN|alice|" + pw + "|x"));
+        assertEquals("REQ|1|REGISTER|alice|***", WireLog.describeTcp("REQ|1|REGISTER|alice|" + pw));
+        assertEquals("REQ|1|login|alice|***", WireLog.describeTcp("REQ|1|login|alice|" + pw));
+    }
+
+    @Test
     void showsOnlyLengthOfFileChunk() {
         String data = Base64Url.encodeBytes(new byte[Protocol.CHUNK_SIZE]);
         String out = WireLog.describeTcp("REQ|7|UPLOAD_CHUNK|4|0|" + data);

@@ -149,12 +149,12 @@ public final class WireLog {
     // ---- formatting (package-private so WireLogTest can check it without the clock) ----
 
     /** Raw line (passwords masked, cut to 200 chars) + decoded B64 fields of a REQ. */
-    static String describeTcp(String line) {
+    public static String describeTcp(String line) {
         if (line == null) return "(null)";
         List<String> parts = Arrays.asList(line.split("\\|", -1));
         Command cmd = requestCommand(parts);
         if (cmd == null) {
-            return cut(line); // RES, EVT, or a broken line: print as it is
+            return cut(maskPasswords(parts, line)); // RES, EVT, or a broken line: print as it is
         }
 
         List<String> raw = new ArrayList<>(parts);
@@ -174,6 +174,23 @@ public final class WireLog {
         }
         String text = cut(String.join("|", raw));
         return decoded.isEmpty() ? text : text + "   {" + String.join(", ", decoded) + "}";
+    }
+
+    /**
+     * A REGISTER / LOGIN line with the wrong number of fields (or typed in lower case) still
+     * carries a password: hide every field from the password's place to the end.
+     */
+    private static String maskPasswords(List<String> parts, String line) {
+        if (parts.size() < 3 || !Protocol.REQ.equals(parts.get(0))) return line;
+        Command cmd = Command.fromWire(parts.get(2).toUpperCase(java.util.Locale.ROOT));
+        if (cmd == null) return line;
+        for (int i = 0; i < cmd.params().size(); i++) {
+            if (cmd.params().get(i).type() != FieldType.PASSWORD) continue;
+            List<String> masked = new ArrayList<>(parts);
+            for (int j = 3 + i; j < masked.size(); j++) masked.set(j, "***");
+            return String.join("|", masked);
+        }
+        return line;
     }
 
     /** The Command of a well-formed REQ line with the right field count, else null. */

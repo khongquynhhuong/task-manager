@@ -73,7 +73,7 @@ public class Dispatcher {
         } catch (RuntimeException e) {
             session.takeAfterResponse();
             // Bug or database/disk failure: details stay in the server log only.
-            WireLog.error(Thread.currentThread().getName() + " while handling: " + WireLog.cut(line), e);
+            WireLog.error(Thread.currentThread().getName() + " while handling: " + WireLog.describeTcp(line), e);
             return MessageCodec.error(requestId, ErrorCode.INTERNAL_ERROR, "internal server error");
         }
     }
