@@ -923,7 +923,7 @@ REQ|<requestId>|UPLOAD_ABORT|<uploadId>                                         
 | E3 | Task gone / not a member | ERROR 403 / 301 | Close the dialog |
 | E4 | Chunk index out of range or wrong size | ERROR 602 | Bug: send UPLOAD\_ABORT, show error |
 | E5 | No chunk for 60 s, or uploadId of another session | Upload discarded; later requests → ERROR 406 | Restart from START |
-| E6 | END sent with chunks missing | ERROR 604 (message says how many); upload stays open | Send the missing chunks, then END again |
+| E6 | END sent with chunks missing | ERROR 604 (message says how many); upload stays open | “Upload incomplete, please try again” + Retry: sends the whole file again from START; the old upload is discarded after 60 s idle |
 | E7 | SHA-256 differs (data corrupted) | ERROR 603; upload deleted | “File was corrupted in transfer” + Retry |
 | E8 | Connection lost mid-upload | All uploads of that session deleted | After reconnect, restart from START |
 | E9 | Disk or database failure | ERROR 900; upload discarded | “please try again” |
